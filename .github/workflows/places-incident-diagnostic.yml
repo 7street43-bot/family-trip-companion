@@ -41,4 +41,9 @@ jobs:
           msg=str(upstream.get('message','')).lower()
           for token in ['billing','api key','permission','quota','rate limit','not enabled','disabled','referer','referrer','ip address','field mask','invalid argument','expired','service blocked']:
               if token in msg: print('GOOGLE_HINT',token)
+          # Test separate Routes service once using public landmark coordinates.
+          s,r=call('/api/itinerary-route-matrix',{'origin':{'latitude':24.8015,'longitude':120.9716,'label':'Hsinchu'},'stops':[{'key':'stop:1','latitude':24.8102,'longitude':120.9739,'title':'public landmark'}]})
+          try: rd=json.loads(r.get('detail','')).get('error',{})
+          except Exception: rd={}
+          print('ROUTES',json.dumps({'http':s,'app_error':r.get('error'),'upstream_http':r.get('status'),'google_status':rd.get('status'),'provider':r.get('provider'),'element_count':r.get('elementCount'),'transport_error':r.get('transport_error')}))
           PY
