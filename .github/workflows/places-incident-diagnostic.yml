@@ -1,0 +1,49 @@
+name: Places incident read-only diagnostic
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions: {}
+jobs:
+  live-read-only:
+    if: github.head_ref == 'fix/places-diagnostic-20261128'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Probe production public read endpoints
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, urllib.error, re
+          base = 'https://comfy-heliotrope-475c71.netlify.app'
+          def call(path, body=None):
+              req = urllib.request.Request(base + path, data=None if body is None else json.dumps(body).encode(), headers={'Content-Type':'application/json','Accept':'application/json'}, method='GET' if body is None else 'POST')
+              try:
+                  with urllib.request.urlopen(req,timeout=25) as r:
+                      return r.status,json.loads(r.read())
+              except urllib.error.HTTPError as e:
+                  try: return e.code,json.loads(e.read())
+                  except Exception: return e.code,{}
+              except Exception as e:
+                  return 0,{'transport_error':type(e).__name__}
+          s,h=call('/api/place-health')
+          print('HEALTH',json.dumps({'http':s,'configured':h.get('configured'),'transport_error':h.get('transport_error')}))
+          s,b=call('/api/place-search',{'name':'Xpark','location':'桃園市','entityType':'attraction','branchRisk':False})
+          detail=b.get('detail','')
+          try: upstream=json.loads(detail).get('error',{})
+          except Exception: upstream={}
+          reasons=[]
+          for item in upstream.get('details',[]):
+              if isinstance(item,dict):
+                  reason=item.get('reason','')
+                  if re.fullmatch('[A-Z0-9_]{1,100}',str(reason)): reasons.append(reason)
+          print('PLACES',json.dumps({'http':s,'app_error':b.get('error'),'upstream_http':b.get('status'),'google_code':upstream.get('code'),'google_status':upstream.get('status'),'google_reasons':reasons,'candidates':len(b.get('candidates',[])),'transport_error':b.get('transport_error'),'detail_present':bool(detail)}))
+          # Only print classified hints, never upstream raw messages, credentials or metadata.
+          msg=str(upstream.get('message','')).lower()
+          for token in ['billing','api key','permission','quota','rate limit','not enabled','disabled','referer','referrer','ip address','field mask','invalid argument','expired','service blocked']:
+              if token in msg: print('GOOGLE_HINT',token)
+          # Test separate Routes service once using public landmark coordinates.
+          s,r=call('/api/itinerary-route-matrix',{'origin':{'latitude':24.8015,'longitude':120.9716,'label':'Hsinchu'},'stops':[{'key':'stop:1','latitude':24.8102,'longitude':120.9739,'title':'public landmark'}]})
+          try: rd=json.loads(r.get('detail','')).get('error',{})
+          except Exception: rd={}
+          print('ROUTES',json.dumps({'http':s,'app_error':r.get('error'),'upstream_http':r.get('status'),'google_status':rd.get('status'),'provider':r.get('provider'),'element_count':r.get('elementCount'),'transport_error':r.get('transport_error')}))
+          PY
