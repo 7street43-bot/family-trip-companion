@@ -68,7 +68,7 @@ jobs:
         run: echo 'J1K SINGLE VERSION + DETERMINISTIC JOURNAL STATE = PASS'
 
   webkit-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5

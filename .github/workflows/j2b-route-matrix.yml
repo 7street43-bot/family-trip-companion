@@ -109,7 +109,7 @@ jobs:
         run: echo 'J2C-1.1 TIMELINE + J2B-2 ROUTE + J2B-1/J2A COMPATIBILITY = PASS'
 
   webkit-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
