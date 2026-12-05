@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+import {chromium} from 'playwright';
+
+const base=process.env.FAMILY_DAY_BASE || 'http://127.0.0.1:4173';
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||undefined,args:['--no-sandbox']});
+const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+let placesCalls=0;
+let failProvider=true;
+context.on('request',r=>{if(r.url().startsWith(base+'/api/place-search'))placesCalls++;});
+await context.route(u=>u.origin!==new URL(base).origin,r=>r.abort());
+await context.route('**/api/place-search',async r=>{
+  const d=r.request().postDataJSON();
+  assert.equal(d.name,'臺北市立動物園');
+  if(failProvider){await r.fulfill({status:503,json:{error:'fixture unavailable'}});return;}
+  await r.fulfill({json:{candidates:[{displayName:'臺北市立動物園',placeId:'QA_ZOO_FIXTURE',formattedAddress:'臺北市文山區新光路二段30號',county:'臺北市',district:'文山區',latitude:24.998,longitude:121.58}]}});
+});
+context.setDefaultTimeout(8500);
+let page=await context.newPage();
+const errors=[];
+page.on('pageerror',e=>errors.push(String(e)));
+try{
+  await page.goto(base);
+  await page.getByRole('heading',{name:'這個週末去哪？'}).waitFor();
+  await page.getByRole('button',{name:'探索',exact:true}).click();
+  const search=page.locator('#exploreSearch');
+  await search.pressSequentially('臺北市立動物園');
+  assert.equal(await search.inputValue(),'臺北市立動物園');
+  assert.ok(await search.evaluate(e=>e===document.activeElement));
+  assert.equal(placesCalls,0);
+  await page.getByRole('button',{name:'搜尋 Google 地點'}).click();
+  await page.getByRole('button',{name:'搜尋',exact:true}).click();
+  await page.getByText('暫時搜不到 Google 地點。可以重試，或手動新增。').waitFor();
+  failProvider=false;
+  await page.getByRole('button',{name:'搜尋',exact:true}).click();
+  const savePlace=page.getByRole('button',{name:'收藏這個地點'});
+  await savePlace.waitFor();
+  assert.equal(await page.evaluate(async()=> (await TwinDB.getAll('entities')).some(e=>e.googlePlaceId==='QA_ZOO_FIXTURE')),false);
+  await savePlace.click();
+  await page.getByRole('heading',{name:'臺北市立動物園',exact:true}).waitFor();
+  assert.equal(placesCalls,2);
+  await page.getByRole('button',{name:'加入行程',exact:true}).click();
+  await page.locator('#it2Title').fill('木柵親子一日遊（驗收）');
+  await page.locator('[data-it2-to-pick]').click();
+  assert.equal(await page.locator('[data-it2-candidate][aria-pressed=true]').filter({hasText:'臺北市立動物園'}).count(),1);
+  await page.locator('#it2Custom').fill('園內午餐');
+  await page.locator('[data-it2-add-custom]').click();
+  await page.locator('#it2Custom').fill('雙寶午睡');
+  await page.locator('[data-it2-add-custom]').click();
+  await page.locator('[data-it2-to-arrange]').click();
+  await page.locator('[data-it2-stop-note]').nth(0).fill('停車：到現場看動物園停車場指示');
+  await page.locator('[data-it2-stop-note]').nth(2).fill('預留 13:30–15:00，不趕下一站');
+  await page.locator('[data-it2-day-backup]').fill('下雨改 Xpark（桃園市中壢區春德路105號）；先確認場次。');
+  await page.locator('[data-it2-save]').click();
+  await page.locator('[data-it2-day-open]').click();
+  const day=page.locator('[data-it2-screen=day]');
+  await day.getByText('下雨改 Xpark',{exact:false}).waitFor();
+  await day.locator('article.next').getByText('臺北市立動物園',{exact:true}).waitFor();
+  const zoo=day.locator('article.next');
+  assert.match(await zoo.innerText(),/新光路二段30號/);
+  assert.match(await zoo.getByRole('link',{name:'Google Maps'}).getAttribute('href'),/^https:\/\/www\.google\.com\/maps\/search\//);
+  await zoo.getByRole('button',{name:'完成這站'}).click();
+  await day.locator('article.next').getByText('園內午餐',{exact:true}).waitFor();
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth));
+  await page.evaluate(()=>navigator.serviceWorker.ready);
+  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);
+  if(process.env.DAY_SCREENSHOT)await page.screenshot({path:process.env.DAY_SCREENSHOT,fullPage:true});
+  await page.close();
+  await context.setOffline(true);
+  page=await context.newPage();
+  page.on('pageerror',e=>errors.push(String(e)));
+  await page.goto(base);
+  assert.equal(await page.evaluate(async()=>{
+    try { await fetch('/api/offline-test-uncached',{method:'POST'});return true; }
+    catch { return false; }
+  }),false,'uncached network must be unavailable after reopening');
+  const cdp=await context.newCDPSession(page);
+  await cdp.send('Network.overrideNetworkState',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+  await page.waitForFunction(()=>navigator.onLine===false);
+  await page.getByRole('button',{name:'行程',exact:true}).click();
+  await page.locator('[data-it2-day-open]').click();
+  await page.locator('article.next').getByText('園內午餐',{exact:true}).waitFor();
+  assert.match(await page.locator('[data-it2-screen=day]').innerText(),/新光路二段30號[\s\S]*13:30–15:00/);
+  await page.getByRole('button',{name:'探索',exact:true}).click();
+  await page.locator('#exploreSearch').fill('離線測試地點');
+  assert.ok(await page.getByRole('button',{name:'搜尋 Google 地點'}).isDisabled());
+  await page.getByRole('button',{name:'手動新增'}).click();
+  assert.equal(await page.locator('#entityForm [name=name]').inputValue(),'離線測試地點');
+  assert.equal(await page.locator('#entityForm [name=autoPlace]').isChecked(),false);
+  await page.locator('#manualPlaceAddress').fill('測試用地址 1 號');
+  await page.locator('#entityForm [type=submit]').click();
+  await page.getByRole('heading',{name:'離線測試地點',exact:true}).waitFor();
+  const local=await page.evaluate(async()=> (await TwinDB.getAll('entities')).find(e=>e.name==='離線測試地點'));
+  assert.equal(local.address,'測試用地址 1 號');
+  assert.equal(placesCalls,2);
+  assert.deepEqual(errors,[]);
+  console.log('PASS mobile: explicit/failed/retried Google, confirm-to-save, three stops + notes + rain plan, Maps link, progress, offline close/reopen, manual fallback; fixture only.');
+}finally{await browser.close();}

@@ -93,3 +93,28 @@ test('year album media query is workspace scoped, chunked and filters only live 
   assert.ok(calls.some(x=>x[0]==='eq'&&x[1]==='upload_state'&&x[2]==='ready'));
   assert.ok(calls.some(x=>x[0]==='is'&&x[1]==='deleted_at'&&x[2]===null));
 });
+
+test('an invited member writes to the active shared workspace, and a queued entry cannot follow a workspace switch',async()=>{
+  const fake=fakeSupabase();
+  let workspaceId='shared-A';
+  const e=env('https://prod.example');
+  e.TwinCloudSync={getStatus:async()=>({authenticated:true,user:{id:'u1'},dataOrigin:'https://iaecgwitsxghsovdkotw.supabase.co',workspaceId})};
+  const binding=createBrowserJournalBinding({fetchImpl:configFetch(),loadSupabase:async()=>fake.module,env:e});
+  assert.equal(await binding.queueScope(),'u1:shared-A');
+  await binding.createEntry({entryDate:'2026-12-05',tripRef:'trip-x'},{expectedWorkspaceId:workspaceId});
+  assert.deepEqual(fake.calls.map(c=>c.name),['journal_create']);
+  assert.equal(fake.calls[0].args.p_workspace_id,'shared-A');
+  workspaceId='shared-B';
+  await assert.rejects(()=>binding.createEntry({entryDate:'2026-12-05'},{expectedWorkspaceId:'shared-A'}),e=>e?.code==='journal_queue_scope_changed');
+  assert.equal(fake.calls.length,1);
+});
+
+test('a shared family with a different Journal backend stops before any writes',async()=>{
+  const fake=fakeSupabase();
+  const e=env('https://prod.example');
+  e.TwinCloudSync={getStatus:async()=>({authenticated:true,user:{id:'u1'},dataOrigin:'https://other.example',workspaceId:'shared'}),
+    listWorkspaces:async()=>[{id:'shared',role:'member',isPrimary:true}]};
+  const binding=createBrowserJournalBinding({fetchImpl:configFetch(),loadSupabase:async()=>fake.module,env:e});
+  await assert.rejects(()=>binding.createEntry({entryDate:'2026-12-05'}),e=>e?.code==='journal_workspace_backend_mismatch');
+  assert.equal(fake.calls.length,0);
+});

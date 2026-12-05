@@ -122,7 +122,7 @@ jobs:
           const fs=require('fs');
           const html=fs.readFileSync('public/index.html','utf8');
           const trips=html.indexOf('data-view="trips"'),journal=html.indexOf('id="journalNavBtn"'),pack=html.indexOf('data-view="pack"');
-          if(!(trips>=0&&journal>trips&&pack>journal)) throw new Error('journal nav order must be trips -> journal -> pack');
+          if(!(trips>=0&&journal>trips&&(pack<0||pack>journal))) throw new Error('journal follows trips; packing may live on home');
           NODE
       - name: Result
         run: echo 'J1G SIMPLE PHOTO UI + DORMANT ADVANCED MODULES = PASS'

@@ -1,3 +1,4 @@
+import {normalizeVisitEvidence} from './mobile-simple-plan.mjs';
 const MODEL = 'itinerary-v2';
 const MODEL_VERSION = 2;
 const LOCATION_KINDS = new Set(['home', 'hotel', 'place', 'custom']);
@@ -70,6 +71,7 @@ export function createTrip(input = {}) {
     departureTime: input.departureTime || '09:00',
     origin,
     destination,
+    dayBackup: String(input.dayBackup || '').slice(0, 300),
     scheduleSchemaVersion: Number.isInteger(input.scheduleSchemaVersion) ? input.scheduleSchemaVersion : null,
     stops: Array.isArray(input.stops) ? input.stops.map((s, i) => normalizeStop(s, i)) : [],
     plannerInput: input.plannerInput && typeof input.plannerInput === 'object' ? { ...input.plannerInput } : null,
@@ -100,6 +102,9 @@ export function normalizeStop(stop = {}, index = 0) {
     rating: Number.isFinite(stop.rating) ? stop.rating : null,
     userRatingCount: Number.isFinite(stop.userRatingCount) ? stop.userRatingCount : null,
     plannedTime: stop.plannedTime || '',
+    dayDone: stop.dayDone === true,
+    ...(stop.businessStatus?{businessStatus:String(stop.businessStatus).slice(0,80)}:{}),
+    ...(Array.isArray(stop.visitEvidence)&&stop.visitEvidence.length?{visitEvidence:normalizeVisitEvidence(stop.visitEvidence)}:{}),
     note: String(stop.note || ''),
     order: index
   };
@@ -133,7 +138,9 @@ export function stopFromCandidate(candidate = {}, index = 0) {
     address: candidate.address,
     googleMapsUrl: candidate.googleMapsUrl,
     rating: candidate.rating,
-    userRatingCount: candidate.userRatingCount
+    userRatingCount: candidate.userRatingCount,
+    businessStatus:candidate.businessStatus,
+    visitEvidence:candidate.visitEvidence
   }, index);
 }
 

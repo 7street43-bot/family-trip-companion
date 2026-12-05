@@ -1,3 +1,4 @@
+import { deriveVisitEvidence } from '../shared/places-visit-hours.mjs';
 function getApiKey() {
   return process.env.GOOGLE_PLACES_API_KEY || process.env.GOOGLE_MAPS_API_KEY || '';
 }
@@ -22,10 +23,19 @@ function themes(value) {
 }
 
 function normalizeInput(body = {}) {
+  const lat=body.anchorLatitude, lng=body.anchorLongitude;
+  const hasTaiwanPoint=Number.isFinite(lat)&&Number.isFinite(lng)&&lat>=21.7&&lat<=26.5&&lng>=118&&lng<=123;
+  const date=String(body.date||'').trim();
+  const day=Date.parse(date+'T00:00:00Z');
+  const validDate=/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(day)&&new Date(day).toISOString().slice(0,10)===date;
+  const id=String(body.anchorPlaceId||'');
+  const anchorPlaceId=/^[A-Za-z0-9_-]{4,180}$/.test(id)?id:'';
+
   return {
     request: clean(body.request, 500),
     location: clean(body.location, 80),
     anchor: clean(body.anchor, 120),
+    ...(validDate?{date,anchorPlaceId,duration:body.duration==='half'?'half':'day',anchorPoint:hasTaiwanPoint?{latitude:lat,longitude:lng}:null}:{}),
     themes: themes(body.themes),
     entityType: ['attraction', 'restaurant', 'hotel', 'activity'].includes(body.entityType) ? body.entityType : 'attraction',
     limit: Math.max(3, Math.min(20, Number(body.limit) || 12))
@@ -40,6 +50,12 @@ function buildQueryPlan(raw = {}) {
     if (q && !queries.includes(q)) queries.push(q);
   };
   const themeText = input.themes.join(' ');
+  if(input.date&&input.anchor){
+    add([input.anchor,input.location].filter(Boolean).join(' '));
+    add([input.anchor,'附近 親子餐廳 午餐',input.location].filter(Boolean).join(' '));
+    if(input.duration==='day')add([input.anchor,'附近 親子景點 公園',input.location].filter(Boolean).join(' '));
+    return {input,queries};
+  }
 
   if (input.request) add([input.request, input.location].filter(Boolean).join(' '));
   if (input.anchor) add([input.anchor, '附近', themeText || '景點', input.location].filter(Boolean).join(' '));
@@ -73,9 +89,9 @@ function extractAdmin(place = {}) {
   return { county, district };
 }
 
-async function searchText(apiKey, textQuery) {
+async function searchText(apiKey, textQuery, input) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
+  const timer = setTimeout(() => controller.abort(), 9000);
   try {
     const response = await fetch('https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
@@ -87,10 +103,10 @@ async function searchText(apiKey, textQuery) {
           'places.id', 'places.displayName', 'places.formattedAddress', 'places.addressComponents',
           'places.location', 'places.googleMapsUri', 'places.primaryType', 'places.primaryTypeDisplayName',
           'places.types', 'places.rating', 'places.userRatingCount', 'places.businessStatus',
-          'places.currentOpeningHours', 'places.regularOpeningHours'
+          'places.currentOpeningHours', 'places.regularOpeningHours', ...(input.date?['places.utcOffsetMinutes']:[])
         ].join(',')
       },
-      body: JSON.stringify({ textQuery, languageCode: 'zh-TW', regionCode: 'TW' })
+      body: JSON.stringify({textQuery,languageCode:'zh-TW',regionCode:'TW',...(input.anchorPoint?{locationBias:{circle:{center:input.anchorPoint,radius:5000}}}:{})})
     });
     if (!response.ok) {
       const detail = (await response.text()).slice(0, 1200);
@@ -113,7 +129,7 @@ function relevanceScore(place, queryIndex) {
   return Math.round((100 - queryIndex * 9) + rating * 2 + Math.min(12, Math.log10(reviews + 1) * 4) + operational + openNow);
 }
 
-function mapCandidate(place = {}, sourceQuery = '', queryIndex = 0, sourceRank = 0) {
+function mapCandidate(place = {}, sourceQuery = '', queryIndex = 0, sourceRank = 0, date = '') {
   const admin = extractAdmin(place);
   return {
     placeId: place.id || '',
@@ -131,6 +147,7 @@ function mapCandidate(place = {}, sourceQuery = '', queryIndex = 0, sourceRank =
     rating: Number.isFinite(place.rating) ? place.rating : null,
     userRatingCount: Number.isFinite(place.userRatingCount) ? place.userRatingCount : null,
     businessStatus: place.businessStatus || '',
+    ...(date?{visitEvidence:deriveVisitEvidence(place,date)}:{}),
     openNow: typeof place.currentOpeningHours?.openNow === 'boolean' ? place.currentOpeningHours.openNow : null,
     sourceQuery,
     sourceRank,
@@ -174,13 +191,11 @@ export default async req => {
   if (!plan.queries.length) return json({ error: 'planner_input_required' }, 400);
 
   try {
-    const groups = [];
-    for (let i = 0; i < plan.queries.length; i++) {
-      const query = plan.queries[i];
-      const result = await searchText(apiKey, query);
-      groups.push((result.places || []).slice(0, 10).map((place, rank) => mapCandidate(place, query, i, rank)));
-    }
-    const candidates = mergeResults(groups, plan.input.limit);
+    const results=await Promise.allSettled(plan.queries.map(query=>searchText(apiKey,query,plan.input)));
+    if(results.every(r=>r.status==='rejected'))throw results[0].reason;
+    const groups=results.map((r,i)=>r.status==='fulfilled'?(r.value.places||[]).slice(0,15).map((place,rank)=>mapCandidate(place,plan.queries[i],i,rank,plan.input.date)):[]);
+    const candidates=mergeResults(groups,plan.input.limit);
+    const anchor=plan.input.anchorPlaceId?groups.flat().find(c=>c.placeId===plan.input.anchorPlaceId)||null:null;
     return json({
       planner: {
         version: 'candidate-planner-v1',
@@ -189,11 +204,12 @@ export default async req => {
       },
       input: plan.input,
       queriesTried: plan.queries,
+      ...(plan.input.date?{anchor,partial:results.some(r=>r.status==='rejected')}:{}),
       candidates
     });
   } catch (error) {
-    console.error('[itinerary-candidates] provider error', { status: error.status || 502, detail: error.detail || String(error) });
-    return json({ error: 'candidate_provider_error', status: error.status || 502, detail: error.detail || '' }, 502);
+    console.error('[itinerary-candidates] provider error', { status: error.status || 502, type:error?.name || 'Error' });
+    return json({ error: 'candidate_provider_error', status: error.status || 502 }, 502);
   }
 };
 

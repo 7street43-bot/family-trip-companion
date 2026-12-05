@@ -139,6 +139,7 @@ export function createJournalClient({ source, transport, workspaceProvider, muta
   async function createEntry(input = {}, opts = {}) {
     ensureObject(input, 'entry');
     const wid = await workspaceId();
+    if(opts.expectedWorkspaceId&&wid!==opts.expectedWorkspaceId)throw new JournalClientError('家庭已切換，未送出草稿。',{code:'journal_queue_scope_changed',category:'access'});
     const entryDate = ensureString(input.entryDate, 'entryDate');
     return mutate('journal_create', {
       p_workspace_id: wid,

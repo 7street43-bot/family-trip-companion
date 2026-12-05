@@ -20,6 +20,7 @@
   <link rel="stylesheet" href="./journal-media.css" />
   <link rel="stylesheet" href="./journal-nav.css" />
   <link rel="stylesheet" href="./update-manager.css" />
+  <link rel="stylesheet" href="./mobile-simple.css" />
   <title>雙寶出遊小幫手</title>
   <script src="./runtime-config.js"></script>
 </head>
@@ -40,10 +41,9 @@
 
     <nav class="bottom-nav" id="bottomNav" aria-label="主要導覽">
       <button data-view="home" class="nav-item active" aria-label="首頁"><span>⌂</span><b>首頁</b></button>
-      <button data-view="explore" class="nav-item" aria-label="探索"><span>⌕</span><b>探索</b></button>
+      <button data-view="explore" class="nav-item" aria-label="收藏"><span>♡</span><b>收藏</b></button>
       <button data-view="trips" class="nav-item" aria-label="行程"><span>▣</span><b>行程</b></button>
       <button id="journalNavBtn" data-journal-nav class="nav-item journal-nav-item" aria-label="日誌"><span>✎</span><b>日誌</b></button>
-      <button data-view="pack" class="nav-item" aria-label="外出包"><span>▢</span><b>外出包</b></button>
     </nav>
   </div>
 
@@ -54,7 +54,6 @@
   <script src="./db.js"></script>
   <script src="./cloud-sync.js"></script>
   <script src="./email-auth.js"></script>
-  <script src="./family-sharing.js"></script>
   <script src="./update-manager.js"></script>
   <script type="module" src="./itinerary-v2.mjs"></script>
   <script type="module" src="./itinerary-origin.mjs"></script>

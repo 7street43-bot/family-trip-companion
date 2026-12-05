@@ -1,0 +1,19 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+
+const get = path => readFileSync(new URL('../public/'+path, import.meta.url), 'utf8');
+test('personal app does not load or precache the household invitation interface', () => {
+  assert.doesNotMatch(get('index.html'), /family-sharing\.js/);
+  assert.doesNotMatch(get('sw.js'), /family-sharing\.js/);
+  assert.match(get('index.html'), /cloud-sync\.js/);
+  assert.match(get('index.html'), /email-auth\.js/);
+});
+test('personal settings expose account and backup controls without developer gates', () => {
+  const settings = get('app.js').split('function settingsModal()')[1].split('async function exportJson()')[0];
+  for (const control of ['cloud-login','cloud-sync','cloud-signout','export-json','import-json']) {
+    assert.ok(settings.includes('data-'+control), control);
+  }
+  assert.doesNotMatch(settings, /data-v44-auto-gate|data-cloud-gate|persistenceGateHtml|data-evidence-v2-acceptance/);
+  assert.match(settings, /日誌照片不包含/);
+});

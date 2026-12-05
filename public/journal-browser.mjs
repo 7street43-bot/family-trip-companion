@@ -28,6 +28,7 @@ export function createBrowserJournalBinding({
     supabase: null,
     session: null,
     workspaceId: null,
+    personalUserId: null,
     journalClient: null,
     mediaClient: null,
     source: null,
@@ -127,12 +128,26 @@ export function createBrowserJournalBinding({
 
   async function ensureWorkspace(name = '我的家庭') {
     const supabase = await requireReady();
-    if (state.workspaceId) return state.workspaceId;
+    const cloud=env.TwinCloudSync;
+    const uid=String(state.session?.user?.id||'');
+    const sync=await cloud?.getStatus?.();
+    if(sync?.authenticated&&sync.workspaceId){
+      const origin=v=>String(v||'').replace(/\/$/,'');
+      if(origin(sync.dataOrigin)===origin(state.config.url)){
+        if(!uid||uid!==String(sync.user?.id||''))throw new JournalClientError('日誌與行程的登入帳號不同。',{code:'journal_account_mismatch',category:'access'});
+        return String(sync.workspaceId);
+      }
+      const workspaces=await cloud.listWorkspaces();
+      const active=workspaces.find(w=>w.id===sync.workspaceId);
+      if(!active||active.role!=='owner'||!active.isPrimary)throw new JournalClientError('家庭與日誌尚未連到同一個資料環境，已停止存取。',{code:'journal_workspace_backend_mismatch',category:'access'});
+    }
+    if(state.workspaceId&&state.personalUserId===uid)return state.workspaceId;
     const { data, error } = await supabase.rpc('ensure_personal_family_workspace', { workspace_name:name });
     if (error) throw error;
     const id = String(data || '').trim();
     if (!id) throw new JournalClientError('Workspace bootstrap failed', { code:'journal_workspace_bootstrap_failed', category:'server' });
     state.workspaceId = id;
+    state.personalUserId = uid;
     return id;
   }
 
@@ -190,6 +205,7 @@ export function createBrowserJournalBinding({
     init,
     getStatus,
     ensureWorkspace,
+    async queueScope(){const id=await ensureWorkspace();return `${state.session.user.id}:${id}`;},
     getClient,
     createEntry:(input, opts) => call('createEntry', input, opts),
     updateEntry:(id, version, patch, opts) => call('updateEntry', id, version, patch, opts),
@@ -207,10 +223,14 @@ export function createBrowserJournalBinding({
     archiveMedia:(entryId, mediaId, expectedVersion, opts = {}) => mediaCall('archive', entryId, { mediaId, expectedVersion, mutationId:opts.mutationId }),
     restoreMedia:(entryId, mediaId, expectedVersion, opts = {}) => mediaCall('restore', entryId, { mediaId, expectedVersion, mutationId:opts.mutationId }),
     mediaSignedUrl:async(storagePath, expiresIn = 900) => {
+      const id=await ensureWorkspace();
+      if(!String(storagePath).startsWith(id+'/'))throw new JournalClientError('照片不屬於目前家庭。',{code:'journal_media_workspace_mismatch',category:'access'});
       const client = await getMediaClient();
       return client.signedUrl({ storagePath, expiresIn });
     },
     mediaSignedUrls:async(storagePaths, expiresIn = 900) => {
+      const id=await ensureWorkspace();
+      if(!Array.isArray(storagePaths)||storagePaths.some(path=>!String(path).startsWith(id+'/')))throw new JournalClientError('照片不屬於目前家庭。',{code:'journal_media_workspace_mismatch',category:'access'});
       const client = await getMediaClient();
       return client.signedUrls({ storagePaths, expiresIn });
     },

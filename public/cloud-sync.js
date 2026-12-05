@@ -79,6 +79,7 @@
       lastSyncAt:STATE.lastSyncAt,
       syncing:STATE.syncing,
       error:STATE.lastError,
+      dataOrigin:STATE.config?.url || '',
       siteOrigin:STATE.config?.siteOrigin || '',
       originMatch:!!STATE.config?.siteOrigin && location.origin===STATE.config.siteOrigin
     };
@@ -250,6 +251,19 @@
     return rows;
   }
 
+  async function pullComplete(cursor=0) {
+    const all=[]; let after=Number(cursor)||0;
+    for(let page=0;page<100;page++){
+      // Continue until empty: PostgREST can impose a smaller cap than our limit.
+      const rows=await pullSince(after,{limit:500});
+      if(!rows.length)return all;
+      const last=Number(rows.at(-1)?.change_seq)||0;
+      if(last<=after)throw new Error('cloud_sync_invalid_cursor');
+      all.push(...rows); after=last;
+    }
+    throw new Error('cloud_sync_page_limit');
+  }
+
   async function pushRecord(storeName, recordId, payload, expectedVersion=0, opts={}) {
     const { c } = await requireSession();
     const workspaceId = STATE.workspaceId || await ensureWorkspace();
@@ -374,6 +388,12 @@
     if (!id) return;
     const key = metaKey(store,id);
     const m = meta.records[key] || {};
+    // Pull can now see our own acknowledged pushes. Do not clobber a newer
+    // local edit when the echoed server version was already acknowledged.
+    if(Number(m.version)>0&&Number(row.version)<=Number(m.version)){
+      meta.cursor=Math.max(Number(meta.cursor)||0,Number(row.change_seq)||0);
+      return;
+    }
     const local = await TwinDB.get(store, id).catch(()=>null);
     const localHash = local ? await digest(local) : null;
     const knownHash = m.hash || null;
@@ -418,7 +438,7 @@
     if (meta.initialized && String(meta.workspaceId || '') === workspaceId) return { initialized:false, reason:'already_initialized' };
 
     await backupLocalOnce();
-    const remote = await pullSince(0,{limit:5000});
+    const remote = await pullComplete();
     const local = await localRows();
     let pulled=0, pushed=0;
 
@@ -433,7 +453,7 @@
           if(res?.status!=='applied') throw new Error(`cloud_bootstrap_push_${res?.status||'failed'}:${store}:${id}`);
           const key=metaKey(store,id);
           meta.records[key]={version:Number(res.version)||1,hash:await digest(row),deleted:false,changeSeq:Number(res.changeSeq)||0,updatedAt:res.updatedAt||null};
-          meta.cursor=Math.max(meta.cursor,Number(res.changeSeq)||0); pushed++;
+          pushed++;
         }
       }
     } else {
@@ -444,7 +464,7 @@
           if(res?.status!=='applied') throw new Error(`cloud_bootstrap_push_${res?.status||'failed'}:${store}:${id}`);
           const key=metaKey(store,id);
           meta.records[key]={version:Number(res.version)||1,hash:await digest(row),deleted:false,changeSeq:Number(res.changeSeq)||0,updatedAt:res.updatedAt||null};
-          meta.cursor=Math.max(meta.cursor,Number(res.changeSeq)||0); pushed++;
+          pushed++;
         }
       }
     }
@@ -464,8 +484,9 @@
       if(!meta.initialized) await bootstrap();
       meta=await loadMeta();
       let pulled=0,pushed=0,deleted=0;
+      // Advance the pull cursor only over rows actually observed, never over our write acknowledgements.
 
-      const remote=await pullSince(meta.cursor||0,{limit:5000});
+      const remote=await pullComplete(meta.cursor);
       for(const row of remote){await applyRemoteRow(row,meta);pulled++;}
 
       const rows=await localRows();
@@ -481,7 +502,7 @@
           if(res?.status==='conflict')throw new Error(`cloud_sync_conflict:${store}:${id}`);
           if(res?.status!=='applied')throw new Error(`cloud_sync_push_failed:${store}:${id}`);
           meta.records[k]={version:Number(res.version)||expected+1,hash:h,deleted:false,changeSeq:Number(res.changeSeq)||0,updatedAt:res.updatedAt||null};
-          meta.cursor=Math.max(meta.cursor,Number(res.changeSeq)||0);pushed++;
+          pushed++;
         }
       }
 
@@ -494,7 +515,7 @@
         if(res?.status==='conflict')throw new Error(`cloud_sync_delete_conflict:${store}:${id}`);
         if(res?.status!=='applied')throw new Error(`cloud_sync_delete_failed:${store}:${id}`);
         meta.records[k]={version:Number(res.version)||Number(m.version)+1,hash:null,deleted:true,changeSeq:Number(res.changeSeq)||0,updatedAt:res.updatedAt||null};
-        meta.cursor=Math.max(meta.cursor,Number(res.changeSeq)||0);deleted++;
+        deleted++;
       }
 
       await saveMeta(meta);

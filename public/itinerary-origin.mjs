@@ -135,9 +135,9 @@ async function decorateArrange() {
   const lastStrong=fixed.at(-1).querySelector('strong'),lastSmall=fixed.at(-1).querySelector('small');
   const time=(firstStrong?.textContent||'09:00').match(/\b\d{1,2}:\d{2}\b/)?.[0]||'09:00';
   if(firstStrong) firstStrong.textContent=`${time} 出發｜${origin?.label||'出發地未設定'}`;
-  if(firstSmall) firstSmall.textContent=origin?.address||'J2B-1 尚未設定實際出發位置';
+  if(firstSmall) firstSmall.textContent=origin?.address||'可在行程清單設定預設出發地';
   if(lastStrong) lastStrong.textContent=destination?.label||'終點未設定';
-  if(lastSmall) lastSmall.textContent=destination?.address||'J2B-2 才會參與返程路線計算';
+  if(lastSmall) lastSmall.textContent=destination?.address||'可在需要時設定返程位置';
   const note=screen.querySelector('.it2-builder-note');
   if(note) note.textContent='目前 J2B-1 已保存真實起點／終點，但還沒有計算道路車程或最佳順序；J2B-2 才會接 Route Matrix。';
 }

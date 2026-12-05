@@ -79,7 +79,7 @@
     const msg = String(err?.message || err || 'unknown_error');
     if (msg === 'email_invalid') return '請輸入正確的 Email。';
     if (msg.startsWith('cloud_site_origin_mismatch:')) return 'Email 登入只允許正式站網址；Preview 不會連正式 Auth。';
-    if (/not authorized/i.test(msg)) return '目前寄信服務尚未開放這個 Email；正式家人登入前需完成 Custom SMTP。';
+    if (/not authorized/i.test(msg)) return '目前登入服務不接受這個 Email，請使用原本的帳號。';
     if (/rate limit/i.test(msg)) return '登入信寄送太頻繁，請稍後再試。';
     if (/signup.*disabled|signups.*not allowed/i.test(msg)) return '目前尚未開放建立新的 Email 帳號。';
     return `Email 登入失敗：${msg}`;
@@ -105,14 +105,11 @@
     const block = button.closest('.setting-block');
     if (!block) return;
 
-    const intro = block.querySelector('p');
-    if (intro && !intro.dataset.emailAuthCopy) {
-      intro.textContent = '同一個 Email 帳號可讓手機與電腦使用同一份收藏、行程、主題與外出包。IndexedDB 仍保留做離線快取。';
-      intro.dataset.emailAuthCopy = '1';
+    if (!button.dataset.emailLoginReady) {
+      button.dataset.emailLoginReady = '1';
+      if (button.textContent !== '寄送 Email 登入連結') button.textContent = '寄送 Email 登入連結';
+      button.setAttribute('aria-label','寄送 Email 登入連結');
     }
-
-    button.textContent = '寄送 Email 登入連結';
-    button.setAttribute('aria-label','寄送 Email 登入連結');
 
     if (!block.querySelector('[data-email-login-ui]')) {
       const ui = document.createElement('div');
