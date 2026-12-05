@@ -16,7 +16,9 @@ export function scopedCloudConfig(request, env, production) {
   const disabled={configured:false,url:'',publishableKey:'',siteOrigin:''};
   let actual;
   try {actual=new URL(request.url).origin;} catch {return disabled;}
-  const live=env.CONTEXT==='production';
+  // Netlify's CONTEXT is a build variable, not guaranteed in a Function.
+  // Only the exact canonical HTTPS origin may use production configuration.
+  const live=actual===productionSite&&(!env.CONTEXT||env.CONTEXT==='production');
   const siteOrigin=origin(live?env.APP_SITE_URL||productionSite:env.PREVIEW_APP_SITE_URL);
   const url=origin(live?production.url:env.PREVIEW_SUPABASE_URL);
   const publishableKey=String(live?production.publishableKey:env.PREVIEW_SUPABASE_PUBLISHABLE_KEY||'').trim();
