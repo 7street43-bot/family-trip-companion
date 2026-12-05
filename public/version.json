@@ -1,6 +1,7 @@
 {
-  "version": "4.5.0-phase1.10-j2c.1.1",
-  "cache": "twin-trip-v4.5.0-phase1.10-j2c.1.1",
-  "builtAt": "2026-09-09",
-  "channel": "J2C"
+  "version": "4.5.0-personal-v1.0",
+  "cache": "twin-trip-personal-v1.0",
+  "builtAt": "2026-12-05",
+  "channel": "PERSONAL",
+  "previewFeature": "personal-v1-dated-opening-hours-candidate"
 }

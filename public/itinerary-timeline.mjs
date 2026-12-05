@@ -220,6 +220,7 @@ function placeCard(html) {
   const wantedSignature = html.match(/data-j2c-signature="([^"]*)"/)?.[1] || '';
   if (!card) {
     if (routeCard) routeCard.insertAdjacentHTML('afterend', html);
+    else if (screen.querySelector('[data-simple-road-tools]')) screen.querySelector('[data-simple-road-tools]').insertAdjacentHTML('beforeend',html);
     else if (timeline) timeline.insertAdjacentHTML('beforebegin', html);
     card = screen.querySelector('#j2cTimelineCard');
   } else if (card.dataset.j2cSignature !== wantedSignature) {

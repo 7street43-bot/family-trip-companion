@@ -1,5 +1,5 @@
 (() => {
-  const APP_RUNTIME_VERSION = '4.5.0-phase1.2';
+  const APP_RUNTIME_VERSION = '4.5.0-personal-v1.0';
   'use strict';
 
   const $ = (sel, root=document) => root.querySelector(sel);
@@ -24,7 +24,7 @@
     view: 'home',
     entities: [], packItems: [], packState: [], itineraries: [], settings: {},
     selectedEntityId: null, selectedTripId: null,
-    explore: { query:'', type:'attraction', themeId:'', region:'', visited:'', indoor:'', ageOnly:false, nearby:false, userPos:null, favoriteOnly:false, sort:'recommended' },
+    explore: { query:'', type:'', advanced:false, themeId:'', region:'', visited:'', indoor:'', ageOnly:false, nearby:false, userPos:null, favoriteOnly:false, sort:'recommended' },
     decision: { mode:'day', context:'any', macroRegion:'all', type:'attraction', unvisitedOnly:true, favoriteOnly:false, ageOnly:false, maxKm:'', userPos:null },
     packEdit: false,
     undoTimer: null,
@@ -420,34 +420,52 @@
   }
 
   function renderHome() {
-    const trip=getUpcomingTrip();
-    const inbox=inboxEntities();
-    const unvisited=readyEntities().filter(e=>e.entityType==='attraction'&&!e.visited).slice(0,3);
-    const loved=readyEntities().filter(e=>Number.isFinite(e.familyRating)&&e.familyRating>=4).sort((a,b)=>(b.familyRating||0)-(a.familyRating||0)).slice(0,4);
-    const prefModel=familyPreferenceModel();
-    const prefPicks=prefModel.ready?readyEntities().filter(e=>e.entityType==='attraction'&&!e.visited&&!explicitAgeConflict(e)).map(e=>({e,m:familyPreferenceMatch(e,prefModel)})).filter(x=>x.m.score>0.2).sort((a,b)=>b.m.score-a.m.score).slice(0,3):[];
-    const tripToday=trip&&trip.date===todayISO();
+    const trip=getUpcomingTrip(), today=trip?.date===todayISO(), next=trip?.stops?.find(s=>!s.dayDone&&!s.done);
+    const modern=trip?.model==='itinerary-v2' || String(trip?.id||'').startsWith('tripv2-');
+    const openAttr=trip?(modern?`data-simple-open="${esc(trip.id)}" data-simple-day="${today?'1':'0'}"`:today?`data-trip-companion="${esc(trip.id)}"`:`data-open-trip="${esc(trip.id)}"`):'';
+    const format=trip?.date?fmtDate(trip.date):'日期待定';
     return `${offlineBanner()}
-      <section class="hero-card decision-hero">
-        <h1>這個週末去哪？</h1>
-        <p>用你已收藏的資料快速縮小候選，再直接組成行程。</p>
-        <div class="hero-actions"><button class="btn primary" data-decision-open>今天去哪？</button><button class="btn" data-quick-capture>快速收藏</button></div>
+      ${trip?`<section class="simple-panel simple-today"><p class="simple-eyebrow">${today?'今天出遊':'下一趟出遊'} · ${esc(format)}</p><h1>${esc(trip.title)}</h1>
+        <p>${next?`下一站：${esc(next.title||stopTitle(next))}`:(today?'這趟的站點都完成了。':'出發前可以再調整。')}</p><button class="btn primary" ${openAttr}>${today?'開始出遊':'查看行程'}</button></section>`:'<section class="simple-intro"><h1>帶雙寶出去玩</h1><p>看到喜歡的地方先存，出門前再來勾外出包。</p></section>'}
+      <section class="simple-panel"><h2>快速收藏</h2><p>貼上景點、飯店或餐廳連結，先存下來就好。</p>
+        <form class="simple-inline" id="simpleCapture"><label class="simple-sr" for="simpleLink">要收藏的連結</label><input id="simpleLink" name="link" type="text" inputmode="url" autocapitalize="off" autocomplete="off" maxlength="4096" placeholder="貼上連結" required><button class="btn primary" type="submit">存下來</button></form>
+        <div id="simpleCaptureStatus" role="status"></div>
       </section>
-      <section class="section"><div class="home-stat-grid">
-        <button class="home-stat" data-inbox-open><strong>${inbox.length}</strong><span>待整理</span></button>
-        <button class="home-stat" data-view-jump="explore"><strong>${readyEntities().filter(e=>!e.visited).length}</strong><span>還沒去</span></button>
-        <button class="home-stat" data-view-jump="trips"><strong>${state.itineraries.length}</strong><span>行程</span></button>
-      </div></section>
-      ${trip?`<section class="section"><div class="section-head"><h2 class="section-title">下一趟出遊</h2><button class="section-link" data-open-trip="${esc(trip.id)}">查看行程</button></div>
-        <div class="trip-card home-trip-card"><div class="trip-title">${esc(trip.title)}</div><div class="trip-meta">${esc(fmtDate(trip.date))}・${(trip.stops||[]).length} 站</div>
-        ${nextStop(trip)?`<div class="trip-next clickable" data-open-trip="${esc(trip.id)}"><div><small>下一站</small><div><strong>${esc(stopTitle(nextStop(trip)))}</strong></div></div><span>›</span></div>`:''}
-        <div class="trip-readiness"><div><span>行程</span><strong>${(trip.stops||[]).length} 站</strong></div><div><span>外出包</span><strong>${packProgressSummary(trip)}</strong></div></div>
-        <div class="home-trip-actions">${tripToday?`<button class="btn primary" data-trip-companion="${esc(trip.id)}">開始出遊模式</button>`:`<button class="btn primary" data-open-trip="${esc(trip.id)}">繼續排行程</button>`}<button class="btn" data-view-jump="pack">檢查外出包</button></div></div></section>`:''}
-      <section class="section"><div class="section-head"><h2 class="section-title">還沒去過的收藏</h2><button class="section-link" data-view-jump="explore">查看全部</button></div>
-        ${unvisited.length?`<div class="card-grid">${unvisited.map(entityCard).join('')}</div>`:`<div class="empty-state"><div class="empty-icon">🌱</div><h3>沒有未去景點</h3><p>看到新的地方就先快速收藏。</p><button class="btn primary" data-quick-capture>快速收藏</button></div>`}
-      </section>
-      ${prefPicks.length?`<section class="section"><div class="section-head"><h2 class="section-title">依我家偏好</h2><span class="preference-confidence">${esc(prefModel.confidenceLabel)}</span></div><div class="preference-picks">${prefPicks.map(x=>`<button class="preference-pick" data-open-entity="${esc(x.e.id)}"><strong>${esc(x.e.name)}</strong><small>${esc(x.m.label)}・${esc(x.m.reasons.slice(0,2).join('、'))}</small></button>`).join('')}</div></section>`:''}
-      ${loved.length?`<section class="section"><div class="section-head"><h2 class="section-title">我家實測喜歡</h2></div><div class="filter-row">${loved.map(e=>`<button class="chip" data-open-entity="${esc(e.id)}">${esc(e.name)}・${e.familyRating}★</button>`).join('')}</div></section>`:''}`;
+      <section class="simple-home-actions" aria-label="出遊工具">
+        <button class="simple-action" data-view-jump="pack"><strong>外出包</strong><small>${esc(packProgressSummary(trip))}・出門前勾一勾</small></button>
+        <button class="simple-action" data-simple-plan><strong>排個行程</strong><small>選一個想去的地方開始</small></button>
+        <button class="simple-action" data-simple-journal><strong>記一篇日誌</strong><small>一句話、一張照片</small></button>
+      </section>`;
+  }
+
+  function quickLinkFromText(value) {
+    const text=String(value||'').trim();
+    const raw=text.startsWith('https://')||text.startsWith('http://')?text.match(/^https?:[^\s]+/i)?.[0]:text.match(/https?:\/\/[^\s<>"「」]+/i)?.[0];
+    if(!raw)return null;
+    try {
+      const url=new URL(raw);
+      return /^(https?):$/.test(url.protocol)&&url.hostname&&!url.username&&!url.password?url:null;
+    } catch {return null;}
+  }
+
+  async function saveSimpleCapture(form) {
+    const input=form.elements.link;
+    const report=text=>{state.simpleCaptureStatus=text;const node=$('#simpleCaptureStatus');if(node)node.textContent=text;};
+    const clear=()=>{state.simpleCaptureText='';const field=$('#simpleLink');if(field)field.value='';};
+    const url=quickLinkFromText(input.value);
+    if(!url){report('請貼上有效的網站連結（http 或 https）。');return;}
+    const button=form.querySelector('button');
+    if(button.disabled||state.simpleCaptureBusy)return;
+    button.disabled=true;state.simpleCaptureBusy=true;
+    try {
+      const link=url.href, duplicate=captureDuplicateForUrl(link);
+      if(duplicate){report('這個連結已收藏。');clear();return;}
+      const item=captureBaseEntity({url:link,name:url.hostname.replace(/^www\./,''),entityType:'activity'});
+      await TwinDB.put('entities',{...item,captureAutoStatus:'queued',captureAutoUpdatedAt:new Date().toISOString(),captureCandidates:[]});
+      await reloadData();
+      if(state.simpleCaptureText===input.value)clear();report('已存到收藏的「待整理連結」。');toast('已收藏');
+    } catch {report('這次沒有完成儲存，連結還在，請再試一次。');}
+    finally {button.disabled=false;state.simpleCaptureBusy=false;}
   }
 
   function sourcePlatformFromUrl(url='') {
@@ -1492,6 +1510,10 @@
 
   function exploreEmptyStateHtml() {
     const type=state.explore.type;
+    const query=state.explore.query.trim();
+    if(query && ['attraction','hotel','restaurant'].includes(type)) {
+      return `<div class="empty-state"><div class="empty-icon">🔎</div><h3>收藏找不到「${esc(query)}」</h3><p>${navigator.onLine?'可接著查 Google 地點，或先手動新增。':'目前離線，可先手動新增；連線後再查 Google。'}</p><div class="hero-actions" style="justify-content:center"><button class="btn primary" data-explore-google ${navigator.onLine?'':'disabled'}>搜尋 Google 地點</button><button class="btn" data-explore-manual>手動新增</button><button class="btn ghost" data-clear-filters>清除篩選</button></div></div>`;
+    }
     const counts=exploreTypeCounts();
     if(type==='restaurant' && counts.restaurant===0) return `<div class="empty-state"><div class="empty-icon">🍽</div><h3>還沒有收藏餐廳</h3><p>看到適合雙寶的親子餐廳時，用「快速收藏」先存起來。</p><div class="hero-actions" style="justify-content:center"><button class="btn primary" data-quick-capture>快速收藏</button></div></div>`;
     if(type==='activity' && counts.activity===0) return `<div class="empty-state"><div class="empty-icon">🎈</div><h3>還沒有其他收藏</h3><p>親子活動、遊戲、整理文章或其他非單一地點內容可以放在這裡。</p><div class="hero-actions" style="justify-content:center"><button class="btn primary" data-quick-capture>快速收藏</button></div></div>`;
@@ -1573,9 +1595,12 @@
     const hasCoords=readyEntities().some(e=>Number.isFinite(e.latitude)&&Number.isFinite(e.longitude));
     const age=currentAgeMonths();
     const typeLabel=TYPE_LABELS[state.explore.type]||'資料';
-    const theme=activeExploreTheme();
-    return `${offlineBanner()}<div class="page-title-row"><div><h1 class="page-title">探索</h1><p class="page-subtitle">先選景點／住宿／餐廳／其他，再用地區與條件快速縮小候選。</p></div><div class="header-actions"><button class="btn soft small" data-quick-capture>快速收藏</button><button class="btn soft small" data-add-entity>＋ 新增</button></div></div>
+    const theme=activeExploreTheme(), pending=inboxEntities();
+    return `${offlineBanner()}<div class="page-title-row"><div><h1 class="page-title">收藏</h1><p class="page-subtitle">想去的地方都在這裡。</p></div><div class="header-actions"><button class="btn soft small" data-view-jump="home">存連結</button><button class="btn soft small" data-add-entity>＋ 新增</button></div></div>
       <div class="search-wrap"><input id="exploreSearch" class="search-input" value="${esc(state.explore.query)}" placeholder="搜尋名稱、地區、我家實測或備註" /><button class="search-clear" data-clear-search>×</button></div>
+      <div class="simple-collection-tools"><button class="btn" data-simple-all>全部</button><button class="btn" data-simple-filters aria-expanded="${state.explore.advanced}">${state.explore.advanced?'收起篩選':'篩選'}</button>${state.explore.query.trim()?`<button class="btn" data-explore-google>搜尋外部地點</button>`:''}</div>
+      ${pending.length?`<section class="simple-panel simple-inbox"><h2>待整理連結</h2><ul>${pending.filter(e=>!state.explore.query.trim()||[e.name,e.originalUrl].join(' ').toLowerCase().includes(state.explore.query.trim().toLowerCase())).slice(0,4).map(e=>{const link=quickLinkFromText(e.originalUrl);return `<li>${link?`<a href="${esc(link.href)}" target="_blank" rel="noopener noreferrer">${esc(e.name||link.hostname)}</a>`:esc(e.name||'待整理連結')}<button class="btn small" data-inbox-resolve="${esc(e.id)}">整理</button></li>`;}).join('')}</ul><button class="btn" data-inbox-open>查看全部 ${pending.length} 筆</button></section>`:''}
+      <div class="simple-filters" ${state.explore.advanced?'':'hidden'}>
       ${exploreTypeTabsHtml()}
       ${exploreThemesHtml()}
       ${geoFilterHtml()}
@@ -1586,7 +1611,7 @@
         <button class="chip ${state.explore.favoriteOnly?'primary-active':''}" data-favorite-filter>收藏</button>
         <button class="chip" data-more-filters>更多</button>
       </div>
-      <div class="result-summary explore-result-head"><div><span>${rows.length} 筆${typeLabel}</span>${theme?`<span class="result-theme-tag">${esc(theme.icon)} ${esc(theme.name)}</span>`:''}<span>${geoFilter.geoGroup!=='all'?esc(geoFilter.geoGroup):geoFilter.macroRegion!=='all'?esc(GEO_REGION_MAP[geoFilter.macroRegion]?.label||''):''}</span></div>${exploreSortHtml()}</div>
+      </div><div class="result-summary explore-result-head"><div><span>${rows.length} 筆${typeLabel}</span>${theme?`<span class="result-theme-tag">${esc(theme.icon)} ${esc(theme.name)}</span>`:''}<span>${geoFilter.geoGroup!=='all'?esc(geoFilter.geoGroup):geoFilter.macroRegion!=='all'?esc(GEO_REGION_MAP[geoFilter.macroRegion]?.label||''):''}</span></div>${exploreSortHtml()}</div>
       ${rows.length?`<div class="card-grid">${rows.map(entityCard).join('')}</div>`:exploreEmptyStateHtml()}`;
   }
 
@@ -1610,7 +1635,7 @@
       ${(e.address||e.googleMapsUrl)?`<div class="info-box"><h3>位置</h3><p>${esc(e.address||'已儲存地圖連結')}</p>${e.googleMapsUrl?`<div class="detail-links" style="margin-top:10px"><a class="detail-link" href="${esc(e.googleMapsUrl)}" target="_blank" rel="noopener">開啟地圖</a></div>`:''}</div>`:''}
       ${(e.sourceUrls||[]).length?`<div class="info-box"><h3>來源連結</h3><div class="detail-links">${e.sourceUrls.map((u,i)=>`<a class="detail-link" href="${esc(u)}" target="_blank" rel="noopener">${esc(e.sourcePlatform||'來源')} ${i+1}</a>`).join('')}</div></div>`:''}
       <div class="info-box companion-intel"><h3>帶雙寶出遊判斷</h3>${frictionHtml(e)}${preferenceHtml(e)}</div>
-      <div class="info-box"><h3>規劃工具</h3><div class="detail-tool-grid"><button class="btn" data-family-review="${esc(e.id)}">我家實測</button><button class="btn" data-smart-trip="${esc(e.id)}">智慧組行程</button><button class="btn" data-source-manager-id="${esc(e.id)}">圖片／地點來源</button></div></div>
+      <div class="info-box"><h3>規劃工具</h3><div class="detail-tool-grid"><button class="btn" data-family-review="${esc(e.id)}">我家實測</button><button class="btn" data-simple-plan-entity="${esc(e.id)}">用這裡排行程</button><button class="btn" data-source-manager-id="${esc(e.id)}">圖片／地點來源</button></div></div>
       <div class="info-box"><h3>網路封面</h3><p>${e.coverImage?'使用自己的照片。':e.sourceCoverUrl?'優先使用來源網址的封面。':e.googlePlaceId?'使用 Google Places 備援。':'尚未找到網路封面。'}</p><button class="btn small" data-refresh-place="${esc(e.id)}">重新抓取封面</button></div>
       <div class="detail-cta"><button class="btn" data-add-to-trip="${esc(e.id)}">加入行程</button><button class="btn primary" data-nav-url="${esc(navUrl)}" ${hasNav?'':'disabled'}>導航前往</button></div>
     </div>`;
@@ -1635,11 +1660,30 @@
   }
 
   function durationText(m) { const h=Math.floor(m/60), r=m%60; return `${h?h+'小時':''}${r?r+'分':''}` || '0分'; }
+  function buildTripJournalDraft(trip){
+    const stops=[...(trip?.stops||[])].sort((a,b)=>(a.order||0)-(b.order||0));
+    const completed=stops.filter(s=>s.done);
+    const source=completed.length?completed:stops;
+    const places=[...new Set(source.filter(s=>!['start','home'].includes(String(s.type||''))).map(stopTitle).map(x=>String(x||'').trim()).filter(Boolean))];
+    const lines=[];
+    if(places.length)lines.push('今天去了：'+places.join('、')+'。');
+    if(String(trip?.notes||'').trim())lines.push('行程備註：'+String(trip.notes).trim());
+    lines.push('最有印象的是：');
+    return {
+      entryDate:String(trip?.date||todayISO()),
+      title:(String(trip?.title||'這趟旅行').trim()||'這趟旅行')+'｜旅遊日誌',
+      summary:lines.join('\n'),
+      places,
+      tags:['行程日誌'],
+      participants:Array.isArray(trip?.participants)?trip.participants.map(String).filter(Boolean):[],
+      tripRef:trip?.id==null?null:String(trip.id)
+    };
+  }
   function renderTripDetail() {
     const t=state.itineraries.find(x=>x.id===state.selectedTripId);
     if (!t) { state.selectedTripId=null; return renderTrips(); }
     const stops=[...(t.stops||[])].sort((a,b)=>(a.order||0)-(b.order||0));
-    return `${offlineBanner()}<div class="page-title-row"><div><button class="btn small" data-back-trips>‹ 所有行程</button><h1 class="page-title" style="margin-top:12px">${esc(t.title)}</h1><p class="page-subtitle">${esc(fmtDate(t.date))}・${stops.length} 站</p></div><div class="trip-head-actions"><button class="btn primary small" data-trip-companion="${esc(t.id)}">出遊模式</button><button class="btn soft small" data-edit-trip="${esc(t.id)}">編輯</button></div></div>
+    return `${offlineBanner()}<div class="page-title-row"><div><button class="btn small" data-back-trips>‹ 所有行程</button><h1 class="page-title" style="margin-top:12px">${esc(t.title)}</h1><p class="page-subtitle">${esc(fmtDate(t.date))}・${stops.length} 站</p></div><div class="trip-head-actions"><button class="btn primary small" data-trip-companion="${esc(t.id)}">出遊模式</button><button class="btn soft small" data-trip-journal-draft="${esc(t.id)}">整理日誌</button><button class="btn soft small" data-edit-trip="${esc(t.id)}">編輯</button></div></div>
       <div class="stat-row"><span class="stat-pill">${stops.length} 站</span><span class="stat-pill">開始 ${esc(t.startTime||'09:00')}</span>${t.notes?`<span class="stat-pill">有備註</span>`:''}</div>
       ${t.scheduleDirty?`<div class="schedule-warning"><div><strong>站點順序已變更</strong><small>目前時間可能還是舊順序。</small></div><button class="btn small" data-reschedule-trip="${esc(t.id)}">重新排時間</button></div>`:''}
       ${stops.length?`<div class="timeline" id="stopList">${stops.map(s=>stopRow(s,t)).join('')}</div><div class="helper trip-time-note">自動時間使用站點直線距離分級估算交通緩衝，不代表實際車程；手動輸入的時間會鎖定保留。</div>`:`<div class="empty-state"><div class="empty-icon">＋</div><h3>還沒有站點</h3><p>可以先加「出發」「午餐」「景點」等空站，再慢慢補資料。</p></div>`}
@@ -1654,7 +1698,7 @@
     const t=state.itineraries.find(x=>x.id===state.selectedTripId);if(!t){state.tripCompanion=false;return renderTrips();}
     const stops=[...(t.stops||[])].sort((a,b)=>(a.order||0)-(b.order||0)),next=stops.find(s=>!s.done),nextIndex=next?stops.findIndex(s=>s.id===next.id):-1,future=nextIndex>=0?stops.slice(nextIndex+1,nextIndex+3):[];
     return `${offlineBanner()}<div class="companion-head"><button class="btn small" data-exit-companion>‹ 行程</button><div><small>Family Trip Companion</small><h1>${esc(t.title)}</h1><span>${esc(fmtDate(t.date))}</span></div></div>
-      ${next?`<section class="companion-next"><div class="section-head"><h2 class="section-title">現在先處理這一站</h2></div>${tripCompanionStopCard(next,{next:true})}</section>`:`<div class="companion-done"><strong>今天的站點都完成了</strong><p>可以回行程調整，或直接回家休息。</p></div>`}
+      ${next?`<section class="companion-next"><div class="section-head"><h2 class="section-title">現在先處理這一站</h2></div>${tripCompanionStopCard(next,{next:true})}</section>`:`<div class="companion-done"><strong>今天的站點都完成了</strong><p>可以回行程調整，或把今天整理成旅遊日誌。</p><button class="btn primary" data-trip-journal-draft="${esc(t.id)}">整理今天回憶</button></div>`}
       <section class="companion-tools"><button class="companion-tool" data-view-jump="pack"><strong>${esc(packProgressSummary(t))}</strong><span>外出包</span></button><button class="companion-tool" data-open-trip-normal="${esc(t.id)}"><strong>${stops.filter(s=>s.done).length}/${stops.length}</strong><span>行程進度</span></button>${next?`<button class="companion-tool" data-plan-b-search="${esc(next.id)}"><strong>找備案</strong><span>收藏＋Google</span></button>`:''}</section>
       ${future.length?`<section class="section"><div class="section-head"><h2 class="section-title">接下來</h2></div><div class="companion-upcoming">${future.map(s=>tripCompanionStopCard(s)).join('')}</div></section>`:''}
       <div class="helper companion-disclaimer">出遊模式只整合既有行程、導航、Plan B 與外出包；V4.4 不假裝提供即時天氣或即時車程。</div>`;
@@ -1736,16 +1780,16 @@
     const checkedMap=packCheckedMap(), total=state.packItems.length, done=state.packItems.filter(x=>checkedMap[x.id]).length;
     const pct=total?Math.round(done/total*100):0, trip=getUpcomingTrip(), stale=packContextIsStale(trip);
     const cats=[...new Set(state.packItems.map(x=>x.cat||'其他'))];
-    return `${offlineBanner()}<div class="page-title-row"><div><h1 class="page-title">外出包</h1><p class="page-subtitle">${state.packEdit?'編輯模式：可排序、刪除與新增。':'出門前只看要帶什麼。'}</p></div><div style="display:flex;gap:6px"><button class="btn soft small" data-pack-edit>${state.packEdit?'完成':'編輯'}</button><button class="kebab" data-pack-menu>⋯</button></div></div>
+    return `${offlineBanner()}<div class="page-title-row"><div><h1 class="page-title">外出包</h1><p class="page-subtitle">${state.packEdit?'編輯模式：可排序、刪除與新增。':'出門前只看要帶什麼。'}</p></div><div style="display:flex;gap:6px"><button class="btn soft small" data-pack-edit>${state.packEdit?'完成':'編輯'}</button><button class="btn small" data-pack-simple-reset>重勾</button></div></div>
       ${stale?`<div class="pack-context-warning"><div><strong>這份勾選可能來自上一趟</strong><small>${trip?`目前下一趟：${esc(trip.title)}`:'尚無下一趟行程'}</small></div><div><button class="btn small" data-pack-adopt="${esc(trip?.id||'')}">沿用勾選</button><button class="btn primary small" data-pack-reset-for-trip="${esc(trip?.id||'')}">全部重置</button></div></div>`:''}
       <div class="pack-progress"><strong>${stale?'待確認外出包狀態':`已確認 ${done} / ${total}`}</strong><div class="progress-line"><span style="width:${pct}%"></span></div><div class="helper">${pct}%${done===total&&total?'・都準備好了':''}</div></div>
       ${cats.map(cat=>`<section class="pack-group"><div class="pack-group-title">${esc(cat)}（${state.packItems.filter(x=>x.cat===cat&&checkedMap[x.id]).length}/${state.packItems.filter(x=>x.cat===cat).length}）</div><div class="pack-list" data-pack-group="${esc(cat)}">${state.packItems.filter(x=>x.cat===cat).map(item=>packRow(item,checkedMap[item.id])).join('')}</div></section>`).join('')}
-      ${state.packEdit?`<div class="section"><button class="btn primary full" data-add-pack>＋ 新增項目</button></div>`:''}`;
+      <div class="section"><button class="btn primary full" data-add-pack>新增項目</button></div>`;
   }
   function packRow(item, checked) {
     return `<div class="pack-row ${checked?'checked':''}" data-pack-id="${esc(item.id)}">
-      ${state.packEdit?`<div class="drag-handle" data-pack-drag="${esc(item.id)}">≡</div>`:`<input class="pack-check" type="checkbox" data-pack-check="${esc(item.id)}" ${checked?'checked':''} aria-label="${esc(item.label)}" />`}
-      <div class="pack-label">${esc(item.label)}</div>
+      ${state.packEdit?`<div class="drag-handle" data-pack-drag="${esc(item.id)}">≡</div>`:`<input class="pack-check" id="check-${esc(item.id)}" type="checkbox" data-pack-check="${esc(item.id)}" ${checked?'checked':''} aria-label="${esc(item.label)}" />`}
+      <label class="pack-label" for="check-${esc(item.id)}">${esc(item.label)}</label>
       ${state.packEdit?`<div class="row-actions"><button class="delete-btn" data-delete-pack="${esc(item.id)}" aria-label="刪除">⌫</button></div>`:`<span class="badge">${esc(item.cat||'其他')}</span>`}
     </div>`;
   }
@@ -1766,10 +1810,26 @@
   }
 
   function bindDynamicInputs() {
+    const capture=$('#simpleCapture');
+    if(capture){const field=capture.elements.link;field.value=state.simpleCaptureText||'';const output=$('#simpleCaptureStatus');if(output)output.textContent=state.simpleCaptureStatus||'';field.oninput=()=>{state.simpleCaptureText=field.value;};}
+    if(capture)capture.onsubmit=ev=>{ev.preventDefault();void saveSimpleCapture(capture);};
     const search=$('#exploreSearch');
-    if (search) search.addEventListener('input', e=>{ state.explore.query=e.target.value; renderExploreOnly(); });
+    if (search) {
+      // Keep the original input node and composition session while updating results.
+      const refresh=()=>{
+        state.explore.query=search.value;
+        const next=document.createElement('template');next.innerHTML=renderExplore();
+        const fresh=next.content.querySelector('.explore-result-head'),current=app.querySelector('.explore-result-head');
+        if(!fresh||!current)return;
+        const oldResults=current.nextElementSibling,newResults=fresh.nextElementSibling;
+        current.replaceWith(fresh);
+        if(oldResults&&newResults)oldResults.replaceWith(newResults);
+        queueMicrotask(hydratePlaceImages);
+      };
+      search.addEventListener('input',e=>{if(!e.isComposing)refresh();});
+      search.addEventListener('compositionend',refresh);
+    }
   }
-  function renderExploreOnly() { if (state.view==='explore') render(); }
 
   function showModal(title, body, {wide=false}={}) {
     modalRoot.hidden=false;
@@ -1795,8 +1855,8 @@
     </div>`);
   }
 
-  function entityForm(e=null) {
-    const edit=!!e; const v=e||{captureStatus:'ready',entityType:'attraction',name:'',region:'',cityRaw:'',ageNote:'',note:'',originalUrl:'',googleMapsUrl:'',visited:false,indoor:null,coverImage:'',googlePlaceId:''};
+  function entityForm(e=null,{prefill=null}={}) {
+    const edit=!!e; const v=e||{captureStatus:'ready',entityType:prefill?.type||'attraction',name:prefill?.name||'',region:'',cityRaw:'',ageNote:'',note:'',originalUrl:'',googleMapsUrl:'',visited:false,indoor:null,coverImage:'',googlePlaceId:''};
     const autoDefault=!edit || !v.googlePlaceId || !v.county || !v.environmentType || v.environmentType==='unknown';
     showModal(edit?'編輯資料':'新增資料', `<form id="entityForm" class="form-grid">
       <div class="field"><label>類型</label><select name="entityType">${Object.entries(TYPE_LABELS).map(([x,l])=>`<option value="${x}" ${v.entityType===x?'selected':''}>${l}</option>`).join('')}</select></div>
@@ -1805,10 +1865,11 @@
       <input type="hidden" name="cityRawLegacy" value="${esc(v.cityRaw||'')}" />
       <div class="inline-fields"><div class="field"><label>縣市</label><select name="county"><option value="">未確認</option>${allCountyOptions().map(x=>`<option value="${esc(x)}" ${canonicalCounty(v.county||'')===canonicalCounty(x)?'selected':''}>${esc(x)}</option>`).join('')}</select></div><div class="field"><label>行政區</label><input name="district" value="${esc(v.district||'')}" maxlength="40" placeholder="例如：中正區" /><div class="helper">Google 地點配對後會自動補值；必要時仍可人工修正。</div></div></div>
       ${edit?`<div class="auto-meta-strip"><div><strong>自動資料</strong><small>${esc([v.county,v.district,v.environmentType&&v.environmentType!=='unknown'?decisionLabel('environmentType',v.environmentType):'',deriveRainFromEnvironment(v)!=='unknown'?decisionLabel('rainSuitability',deriveRainFromEnvironment(v)):'',v.toddlerFit&&v.toddlerFit!=='unknown'?decisionLabel('toddlerFit',v.toddlerFit):'',v.strollerFit&&v.strollerFit!=='unknown'?decisionLabel('strollerFit',v.strollerFit):'',v.nursingRoomStatus==='available'?'哺乳室':'',v.babyChangingStatus==='available'?'尿布台':'',v.familyRestroomStatus==='available'?'親子廁所':'',v.decisionAgeNote||v.ageNote,recentOpeningLabel(v)].filter(Boolean).join('・')||'尚無可確認資料')}</small></div><button type="button" class="btn small" data-auto-metadata="${esc(v.id)}">重新自動補資料</button></div>`:''}
-      <label class="check-line"><input type="checkbox" name="autoPlace" ${autoDefault?'checked':''} /><span><strong>自動補地點與可確認資料</strong><small>來源頁負責封面／文字證據；Google Places 獨立補地點身分、地址、地區與地圖。兩條都會跑，不互相阻斷。</small></span></label>
+      <label class="check-line"><input type="checkbox" name="autoPlace"  ${autoDefault&&!prefill?'checked':''} /><span><strong>自動補地點與可確認資料</strong><small>來源頁負責封面／文字證據；Google Places 獨立補地點身分、地址、地區與地圖。兩條都會跑，不互相阻斷。</small></span></label>
       <div class="field"><label>適齡資料</label><input name="ageNote" value="${esc(v.ageNote)}" placeholder="例如：3-7歲（只保存已確認資料）" /></div>
       <div class="field"><label>備註</label><textarea name="note">${esc(v.note)}</textarea></div>
       <div class="field"><label>來源網址</label><input name="sourceUrl" type="url" value="${esc((v.sourceUrls||[])[0]||v.originalUrl||'')}" placeholder="https://..." /></div>
+      ${prefill?'<div class="field"><label for="manualPlaceAddress">地址（選填，離線也能看）</label><input id="manualPlaceAddress" name="manualAddress" maxlength="180"></div>':''}
       <div class="field"><label>Google Maps 連結</label><input name="googleMapsUrl" type="url" value="${esc(v.googleMapsUrl||'')}" placeholder="可留白；自動配對成功會補值" /></div>
       <div class="inline-fields"><div class="field"><label>場域類型</label><select name="environmentType"><option value="unknown" ${(v.environmentType||'unknown')==='unknown'?'selected':''}>未確認</option><option value="indoor" ${v.environmentType==='indoor'?'selected':''}>室內</option><option value="outdoor" ${v.environmentType==='outdoor'?'selected':''}>室外</option><option value="mixed" ${v.environmentType==='mixed'?'selected':''}>室內外皆有</option></select></div><div class="field"><label>去過</label><select name="visited"><option value="no" ${!v.visited?'selected':''}>未去</option><option value="yes" ${v.visited?'selected':''}>已去</option></select></div></div>
       <div class="field"><label>育兒設施</label><div class="baby-care-edit-grid"><label>哺乳室<select name="nursingRoomStatus"><option value="unknown" ${(v.nursingRoomStatus||'unknown')==='unknown'?'selected':''}>待確認</option><option value="available" ${v.nursingRoomStatus==='available'?'selected':''}>有</option><option value="unavailable" ${v.nursingRoomStatus==='unavailable'?'selected':''}>無</option></select></label><label>尿布台<select name="babyChangingStatus"><option value="unknown" ${(v.babyChangingStatus||'unknown')==='unknown'?'selected':''}>待確認</option><option value="available" ${v.babyChangingStatus==='available'?'selected':''}>有</option><option value="unavailable" ${v.babyChangingStatus==='unavailable'?'selected':''}>無</option></select></label><label>親子廁所<select name="familyRestroomStatus"><option value="unknown" ${(v.familyRestroomStatus||'unknown')==='unknown'?'selected':''}>待確認</option><option value="available" ${v.familyRestroomStatus==='available'?'selected':''}>有</option><option value="unavailable" ${v.familyRestroomStatus==='unavailable'?'selected':''}>無</option></select></label></div><div class="helper">Evidence Resolver V2 會優先從官方／政府頁面補值；不確定時保持待確認。</div></div>
@@ -1842,7 +1903,7 @@
         note:String(fd.get('note')).trim(), sourceUrls:source?[source]:[], originalUrl:source,
         googleMapsUrl:manualMap, indoor:manualIndoor, visited:fd.get('visited')==='yes',
         favorite:v.favorite||false, captureStatus:'ready', captureAutoStatus:v.captureStatus==='inbox'?'confirmed':(v.captureAutoStatus||''), captureCandidates:[], sourcePlatform:sourceChanged?sourcePlatformFromUrl(source):(v.sourcePlatform||sourcePlatformFromUrl(source)), familyRating:Number.isFinite(v.familyRating)?v.familyRating:null,revisitIntent:v.revisitIntent||'',familyTags:v.familyTags||[],familyNote:v.familyNote||'',familyReviewedAt:v.familyReviewedAt||'', coverImage:cover, images:v.images||[], imageSource:cover?'user-local':(sourceChanged?'':(v.sourceCoverUrl?'source-url':(v.googlePlaceId?'google-places':''))), imageUpdatedAt:cover?new Date().toISOString():(v.imageUpdatedAt||''), updatedAt:new Date().toISOString(), createdAt:v.createdAt||new Date().toISOString(),
-        county:manualCounty||((identityChanged)?'':(v.county||'')),district:manualDistrict||((identityChanged)?'':(v.district||'')),address:identityChanged?'':(v.address||''),latitude:identityChanged?null:(v.latitude??null),longitude:identityChanged?null:(v.longitude??null),tags:v.tags||[],
+        county:manualCounty||((identityChanged)?'':(v.county||'')),district:manualDistrict||((identityChanged)?'':(v.district||'')),address:prefill?String(fd.get('manualAddress')||'').trim():(identityChanged?'':(v.address||'')),latitude:identityChanged?null:(v.latitude??null),longitude:identityChanged?null:(v.longitude??null),tags:v.tags||[],
         sourceCoverUrl:sourceChanged?'':(v.sourceCoverUrl||''), sourceCoverStatus:sourceChanged?'':(v.sourceCoverStatus||''), sourceCoverMethod:sourceChanged?'':(v.sourceCoverMethod||''), sourceCoverDomain:sourceChanged?'':(v.sourceCoverDomain||''), sourceCoverPageUrl:sourceChanged?'':(v.sourceCoverPageUrl||''),
         googlePlaceId:identityChanged?'':(v.googlePlaceId||''), placeDisplayName:identityChanged?'':(v.placeDisplayName||''), placeMatchStatus:identityChanged?'stale-identity-changed':(v.placeMatchStatus||''),
         placeTypes:identityChanged?[]:(v.placeTypes||[]),placePrimaryType:identityChanged?'':(v.placePrimaryType||''),placeOpeningDate:identityChanged?null:(v.placeOpeningDate||null),placeAccessibilityOptions:identityChanged?null:(v.placeAccessibilityOptions||null),placeWebsiteUrl:identityChanged?'':(v.placeWebsiteUrl||''),
@@ -1862,6 +1923,61 @@
         await autoEnrichEntity(geoOut,{interactive:true});
       } else toast(identityChanged?'已儲存；舊 Google 地點配對已清除':(edit?'已儲存':'已新增'));
     });
+  }
+
+  function exploreGoogleModal(){
+    const name=state.explore.query.trim().slice(0,100),type=state.explore.type||'attraction';
+    if(!name||!navigator.onLine)return;
+    showModal('搜尋 Google 地點', `<form id="exploreGoogleForm" class="form-grid">
+      <div class="field"><label for="exploreGoogleName">搜尋名稱</label><input id="exploreGoogleName" name="name" value="${esc(name)}" maxlength="100" required></div>
+      <p class="helper">搜尋不會儲存任何資料。請核對名稱及地址，再選擇是否收藏；親子設施仍需另行查證。</p>
+      <div class="hero-actions"><button type="submit" class="btn primary">搜尋</button><button type="button" class="btn" data-manual>手動新增</button></div>
+      <div data-results role="status" aria-live="polite"></div></form>`);
+    const form=$('#exploreGoogleForm'), results=form.querySelector('[data-results]'), field=form.elements.name;
+    const submit=form.querySelector('[type=submit]');
+    form.querySelector('[data-manual]').onclick=()=>entityForm(null,{prefill:{name:field.value.trim(),type}});
+    form.onsubmit=async ev=>{
+      ev.preventDefault();const query=field.value.trim();
+      if(!query||submit.disabled)return;
+      if(!navigator.onLine){results.textContent='目前離線，可以手動新增。';return;}
+      field.disabled=submit.disabled=true;results.textContent='搜尋中…';
+      try {
+        const found=await searchPlaceForEntity({name:query,entityType:type});
+        if(!form.isConnected)return;
+        const seen=new Set();
+        const candidates=(Array.isArray(found.candidates)?found.candidates:[]).filter(c=>{
+          if(!c?.placeId||!c.displayName||seen.has(c.placeId))return false;
+          seen.add(c.placeId);return true;
+        }).slice(0,6);
+        if(!candidates.length){results.textContent='沒有找到地點。可以換關鍵字，或改用手動新增。';return;}
+        results.innerHTML=`<div class="candidate-list">${candidates.map((c,i)=>`<div class="setting-block"><strong>${esc(c.displayName)}</strong><p>${esc(c.formattedAddress||'地址未提供')}</p><button type="button" class="btn" data-result-index="${i}">收藏這個地點</button> <button type="button" class="btn primary" data-result-plan="${i}">用這裡排行程</button></div>`).join('')}</div>`;
+        for(const button of results.querySelectorAll('[data-result-plan]'))button.onclick=()=>{
+          const c=candidates[Number(button.dataset.resultPlan)];closeModal();enterSimpleTrip(()=>window.TwinItineraryV2.planFromExternal(c));
+        };
+        for(const button of results.querySelectorAll('[data-result-index]'))button.onclick=async()=>{
+          if(button.disabled)return;
+          const c=candidates[Number(button.dataset.resultIndex)];
+          const actions=[...results.querySelectorAll('button'),submit,form.querySelector('[data-manual]')];
+          actions.forEach(a=>a.disabled=true);
+          try {
+            const existing=(await TwinDB.getAll('entities')).find(e=>e.googlePlaceId===c.placeId&&e.captureStatus!=='inbox');
+            if(!form.isConnected)return;
+            let entity=existing;
+            if(!entity){
+              const now=new Date().toISOString();
+              entity=inferGeoEntity(applyPlaceCandidateToEntity({id:uuid(type),entityType:type,name:c.displayName,captureStatus:'ready',favorite:false,visited:false,createdAt:now},c));
+              await TwinDB.put('entities',entity);await reloadData();
+            }
+            if(!form.isConnected)return;
+            closeModal();setView('detail',{entityId:entity.id});toast(existing?'已在收藏中':'已加入收藏');
+          } catch {
+            results.insertAdjacentHTML('afterbegin','<p role="alert">無法確認儲存結果，請重試或回探索查看。</p>');
+            actions.forEach(a=>a.disabled=false);
+          }
+        };
+      } catch {if(form.isConnected)results.textContent='暫時搜不到 Google 地點。可以重試，或手動新增。';}
+      finally {field.disabled=submit.disabled=false;}
+    };
   }
 
   async function searchPlaceForEntity(e) {
@@ -2972,25 +3088,38 @@
     $('#stopForm').addEventListener('submit',async ev=>{ev.preventDefault();const fd=new FormData(ev.currentTarget);const stops=[...(t.stops||[])];const enteredTime=String(fd.get('plannedTime')||'');const out={...v,id:v.id||uuid('stop'),type:String(fd.get('type')),entityId:String(fd.get('entityId')||''),externalPlace:String(fd.get('entityId')||'')?null:(v.externalPlace||null),externalEvidence:String(fd.get('entityId')||'')?null:(v.externalEvidence||null),customTitle:String(fd.get('customTitle')||'').trim(),plannedTime:enteredTime,plannedDurationMinutes:fd.get('duration')?Number(fd.get('duration')):null,note:String(fd.get('note')||'').trim(),backupEntityId:String(fd.get('backupEntityId')||''),backupExternalPlace:String(fd.get('backupEntityId')||'')?null:(v.backupExternalPlace||null),backupExternalEvidence:String(fd.get('backupEntityId')||'')?null:(v.backupExternalEvidence||null),backupNote:String(fd.get('backupNote')||'').trim(),order:v.order||stops.length+1,done:v.done||false,timeLocked:!!enteredTime,timeAuto:!enteredTime}; if(existing){const i=stops.findIndex(s=>s.id===existing.id);stops[i]=out;}else stops.push(out);Object.assign(t,applyTripAutoTimeline({...t,stops}));await TwinDB.put('itineraries',t); await reloadData(); closeModal(); render(); toast('站點已儲存');});
   }
 
-  function pickTripForEntity(entityId) {
+  async function pickTripForEntity(entityId) {
     const e=getEntity(entityId); if(!e)return;
-    if (!state.itineraries.length) {
+    let trips;try{trips=await TwinDB.getAll('itineraries');}catch{return toast('暫時無法讀取行程，請再試一次');}
+    if (!trips.length && window.TwinItineraryV2?.planFromEntity) return TwinItineraryV2.planFromEntity(entityId);
+    if (!trips.length) {
       showModal('先建立行程', `<div class="empty-state"><div class="empty-icon">🗓</div><h3>目前沒有行程</h3><p>建立後即可把「${esc(e.name)}」加入。</p><button class="btn primary" data-create-trip-for-entity="${esc(entityId)}">建立行程</button></div>`); return;
     }
-    showModal('加入哪個行程？', `<div class="card-grid">${state.itineraries.map(t=>`<button class="trip-card" style="text-align:left" data-pick-trip="${esc(t.id)}" data-entity="${esc(entityId)}"><div class="trip-title">${esc(t.title)}</div><div class="trip-meta">${esc(fmtDate(t.date))}</div></button>`).join('')}</div>`);
+    showModal('加入哪個行程？', `<div class="card-grid">${trips.map(t=>`<button class="trip-card" style="text-align:left" data-pick-trip="${esc(t.id)}" data-entity="${esc(entityId)}"><div class="trip-title">${esc(t.title)}</div><div class="trip-meta">${esc(fmtDate(t.date))}</div></button>`).join('')}</div>${window.TwinItineraryV2?.planFromEntity?`<div class="form-actions"><button class="btn primary" data-new-v2-from-entity="${esc(entityId)}">建立新行程</button></div>`:''}`);
   }
 
   async function addEntityToTrip(tripId, entityId) {
-    let t=state.itineraries.find(x=>x.id===tripId),e=getEntity(entityId);if(!t||!e)return;
+    let t=await TwinDB.get('itineraries',tripId).catch(()=>null),e=getEntity(entityId);if(!t||!e)return;
+    if(t.model==='itinerary-v2'){
+      if(!window.TwinItineraryV2?.planFromEntity)return toast('請重新開啟 App 後再試');
+      closeModal();return TwinItineraryV2.planFromEntity(entityId,tripId);
+    }
     if((t.stops||[]).some(st=>st.entityId===entityId) && !confirm(`「${e.name}」已在這趟行程裡。仍要再加入一次嗎？`)) return;
     const distance=distanceWarningForTrip(t,e);if(Number.isFinite(distance)&&distance>=80&&!confirm(`距上一個可定位站點約 ${Math.round(distance)} km，仍要加入嗎？`))return;
     const duration=defaultDurationForEntity(e),stops=[...(t.stops||[])];stops.push({id:uuid('stop'),type:e.entityType,entityId:e.id,customTitle:'',plannedTime:'',plannedDurationMinutes:duration,note:'',order:stops.length+1,done:false,timeAuto:true,timeLocked:false});
     t=applyTripAutoTimeline({...t,stops});await TwinDB.put('itineraries',t);await reloadData();closeModal();toast(`已加入「${e.name}」並排入時間軸`,'查看行程',()=>{state.selectedTripId=t.id;setView('trips',{tripId:t.id});},6500);
   }
 
+  function enterSimpleTrip(action) {
+    if(!window.TwinItineraryV2){toast('行程還在載入，請再試一次。');return;}
+    // A detail page hides chrome, while V2 renders its own surface.
+    state.view='trips';state.selectedTripId=null;updateChrome();
+    Promise.resolve().then(action).catch(()=>toast('暫時無法開啟行程，請再試一次。'));
+  }
+
   function packItemForm() {
-    showModal('新增外出包項目', `<form id="packAddForm" class="form-grid"><div class="field"><label>項目名稱 *</label><input name="label" required /></div><div class="field"><label>分類</label><input name="cat" list="catList" value="其他" /><datalist id="catList"><option>衛生</option><option>衣物</option><option>飲食</option><option>其他</option></datalist></div><button class="btn primary">新增</button></form>`);
-    $('#packAddForm').addEventListener('submit',async ev=>{ev.preventDefault();const fd=new FormData(ev.currentTarget);const item={id:uuid('pack'),label:String(fd.get('label')).trim(),cat:String(fd.get('cat')).trim()||'其他',order:state.packItems.length+1,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await TwinDB.put('packItems',item);await TwinDB.put('packState',{itemId:item.id,checked:false,updatedAt:new Date().toISOString()});await reloadData();closeModal();render();toast('已新增項目');});
+    showModal('新增外出包項目', `<form id="packAddForm" class="form-grid"><div class="field"><label for="simplePackLabel">要帶什麼？</label><input id="simplePackLabel" name="label" maxlength="100" required /></div><button class="btn primary">新增</button></form>`);
+    $('#packAddForm').addEventListener('submit',async ev=>{ev.preventDefault();const fd=new FormData(ev.currentTarget);const label=String(fd.get('label')||'').trim();if(!label)return toast('請輸入項目名稱');const item={id:uuid('pack'),label,cat:'其他',order:state.packItems.length+1,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString()};await TwinDB.put('packItems',item);await TwinDB.put('packState',{itemId:item.id,checked:false,updatedAt:new Date().toISOString()});await reloadData();closeModal();render();toast('已新增項目');});
   }
 
   function packMenu() {
@@ -3087,7 +3216,7 @@
   }
   async function autoGateVersionContract(){
     const v=await fetchJsonWithTimeout('./version.json',{cache:'no-store'},8000);if(String(v.version||'')!==APP_RUNTIME_VERSION)throw new Error(`version.json=${v.version||'missing'} / runtime=${APP_RUNTIME_VERSION}`);
-    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8000);try{const r=await fetch(`./sw.js?gate=${Date.now()}`,{cache:'no-store',signal:ctrl.signal});if(!r.ok)throw new Error(`sw_http_${r.status}`);const text=await r.text();if(!text.includes(APP_RUNTIME_VERSION))throw new Error('service_worker_version_mismatch');}finally{clearTimeout(timer);}
+    const ctrl=new AbortController(),timer=setTimeout(()=>ctrl.abort(),8000);try{const r=await fetch(`./sw.js?gate=${Date.now()}`,{cache:'no-store',signal:ctrl.signal});if(!r.ok)throw new Error(`sw_http_${r.status}`);const text=await r.text();const runtime=String(window.TwinRuntime?.version||'');if(runtime!==APP_RUNTIME_VERSION||!text.includes("importScripts('./runtime-config.js')")||!text.includes('TwinRuntime?.cache')||!window.TwinRuntime?.cache)throw new Error('service_worker_version_mismatch');}finally{clearTimeout(timer);}
     return `runtime / version.json / SW = ${APP_RUNTIME_VERSION}`;
   }
   function autoGatePlanBContract(){
@@ -3172,12 +3301,12 @@
   }
 
   function cloudStatusLabel(status){
-    if(!status?.configured)return '<strong>Cloud Sync：</strong>尚未啟用設定';
+    if(!status?.configured)return '這個版本尚未連接雲端，可繼續使用這台裝置上的資料。';
     if(status.originMatch===false)return `<strong>Cloud Sync：</strong>目前網址不是正式站<br><small>目前：${esc(location.origin)}｜正式：${esc(status.siteOrigin||'未設定')}</small>`;
-    if(!status?.authenticated)return `<strong>Cloud Sync：</strong>已連線 Supabase，尚未登入<br><small>正式站：${esc(status.siteOrigin||location.origin)}</small>`;
+    if(!status?.authenticated)return '尚未登入，可繼續使用這台裝置上的資料。';
     const email=esc(status.user?.email||'已登入');
     const when=status.lastSyncAt?autoGateLocalTime(status.lastSyncAt):'尚未同步';
-    return `<strong>Cloud Sync：</strong>${email}<br><small>最後同步：${esc(when)}${status.workspaceId?'｜Workspace 已建立':''}</small>`;
+    return `<strong>${email}</strong><br><small>最後同步：${esc(when)}</small>`;
   }
 
   async function hydrateCloudSyncSettings(){
@@ -3187,7 +3316,10 @@
       const status=await TwinCloudSync.getStatus();
       root.innerHTML=cloudStatusLabel(status);
       const login=$('[data-cloud-login]'),bootstrap=$('[data-cloud-bootstrap]'),sync=$('[data-cloud-sync]'),signout=$('[data-cloud-signout]'),gate=$('[data-cloud-gate]');
-      if(login)login.style.display=status.configured&&status.originMatch!==false&&!status.authenticated?'':'none';
+      const showLogin=status.configured&&status.originMatch!==false&&!status.authenticated;
+      if(login)login.style.display=showLogin?'':'none';
+      const input=login?.closest('.setting-block')?.querySelector('[data-email-login-ui]');
+      if(input)input.hidden=!showLogin;
       if(bootstrap)bootstrap.style.display=status.authenticated?'':'none';
       if(sync)sync.style.display=status.authenticated?'':'none';
       if(signout)signout.style.display=status.authenticated?'':'none';
@@ -3208,14 +3340,10 @@
     showModal('設定與資料', `<div class="setting-block"><h3>App 顯示名稱</h3><p>可以把頁首「雙寶出遊」改成你自己的名稱。</p><div class="field"><input id="appTitleSetting" type="text" value="${esc(currentAppTitle())}" maxlength="20" placeholder="例如：雙寶出遊" /></div><button class="btn primary full" style="margin-top:10px" data-save-app-title>儲存名稱</button><div class="helper" style="margin-top:8px">會同步到 App 頁首與瀏覽器標題；已加入主畫面的圖示名稱可能受 PWA 安裝快取限制。</div></div>
       <div class="setting-block"><h3>頁首圖示</h3><p>可以把名稱左邊的熊改成自己的家庭圖示；只影響 App 內頁首，不會強制改手機主畫面 PWA 圖示。</p><div class="brand-icon-setting"><div class="brand-icon-preview">${state.settings.appIconImage?`<img src="${esc(state.settings.appIconImage)}" alt="目前圖示" />`:'🐻'}</div><div class="field"><input id="appIconSetting" type="file" accept="image/*" /><div class="helper">會自動裁成正方形並縮到 256×256。</div></div></div><div class="form-actions"><button class="btn" data-reset-app-icon>恢復熊圖示</button><button class="btn primary" data-save-app-icon>儲存圖示</button></div></div>
       <div class="setting-block"><h3>雙寶生日</h3><p>只有填寫後，才會啟用「適合目前年齡」；未有結構化年齡資料的景點不會被猜測。</p><div class="field"><input id="birthdateSetting" type="date" value="${esc(state.settings.childBirthdate||'')}" /></div><button class="btn primary full" style="margin-top:10px" data-save-birthdate>儲存生日</button></div>
-      <div class="setting-block"><h3>V4.5｜手機・電腦 Cloud Sync</h3><p>同一個 Google 帳號可讓手機與電腦使用同一份收藏、行程、主題與外出包。IndexedDB 仍保留做離線快取。</p><div id="cloudSyncStatus" class="helper" style="margin-bottom:10px">正在檢查 Cloud Sync…</div><div class="form-grid"><button class="btn primary full" data-cloud-login>使用 Google 登入</button><button class="btn" data-cloud-bootstrap style="display:none">初始化／合併雲端</button><button class="btn primary" data-cloud-sync style="display:none">立即同步</button><button class="btn" data-cloud-gate style="display:none">Cloud Sync Gate</button><button class="btn" data-cloud-signout style="display:none">登出</button></div><div class="helper" style="margin-top:8px">首次同步前會自動留下本機完整備份；若手機與電腦同一筆資料同時修改，會停止並回報 conflict，不會靜默互相覆蓋。</div></div>
-      <div class="setting-block"><h3>V4.4 TEST3.4｜一鍵自動驗收</h3><p>部署後先跑這一鍵：版本／Google Places／Nearby／Text Search／Evidence Core／Plan B 防呆／Companion runtime 一次檢查。</p><button class="btn primary full" data-v44-auto-gate>執行 V4.4 完整自動驗收</button><div class="helper">不會新增收藏或修改行程。Persistence 必須真實關閉／重開 App，因此仍保留獨立實機 Gate。</div></div>
-      <div class="setting-block"><h3>Source-Aware 網路封面</h3><p>優先順序：自己的照片 → 來源網址縮圖 → Google Places → 預設圖。一般網站會讀取 og:image / twitter:image；YouTube 使用影片縮圖；Facebook、Instagram、TikTok、Threads 與 Maps 類連結直接安全 fallback，不嘗試爬圖。</p><div class="form-grid"><button class="btn" data-test-place-api>測試 Google API</button><button class="btn primary" data-batch-place>批次補齊既有資料</button><button class="btn secondary full" id="fastCandidateQueueBtn">快速確認待配對</button><button style="display:none"></button></div><div class="helper">V4.3 保留 Verified Data Only；來源網址只取該頁明確宣告的縮圖，不推測內容。Google Places 僅在必要時才呼叫。</div></div>
-      <div class="setting-block"><h3>V4.4 TEST3.4｜Evidence Resolver V2（沿用 V4.3.10）</h3><p>官方／政府證據仍沿用已壓測的多頁站內探索與欄位級 provenance；V4.4 不改鬆 Evidence 安全門檻。</p><button class="btn primary full" data-evidence-v2-acceptance>執行四案例 LIVE Acceptance</button><div class="helper">核心阻斷案例：Xpark／潮境智能海洋館／深澳鐵道自行車。新埔公二柿子特色公園為非阻斷已知限制；Persistence、Plan B 與 Companion LIVE Gate 仍須完成。</div></div>
-      ${persistenceGateHtml()}
-      <div class="setting-block"><h3>V4.4 Family Trip Companion</h3><p>新增出遊當天模式、Plan B 2.0、帶娃輕鬆度與可解釋的家庭偏好學習。Google 新發現會明確標示尚未完整查證。</p><div class="helper">本版不加入即時天氣，也不假裝有即時車程。新 Plan B Google Nearby／Text Search 必須在部署後通過 LIVE smoke test 才能封正式版。</div></div><div class="setting-block"><h3>版本</h3><p>實際執行版本：<strong>${APP_RUNTIME_VERSION}</strong></p><div class="helper">若頁首版本與此處不同，代表舊快取尚未更新。</div></div>
+      <div class="setting-block"><h3>我的帳號與同步</h3><p>使用同一個帳號，可以在自己的手機和電腦使用同一份收藏、行程、主題與外出包。沒有網路時，仍可使用已存到這台裝置的資料。</p><div id="cloudSyncStatus" class="helper" style="margin-bottom:10px">正在檢查同步狀態…</div><div class="form-grid"><button class="btn primary full" data-cloud-login>寄送 Email 登入連結</button><button class="btn" data-cloud-bootstrap style="display:none">開始使用雲端同步</button><button class="btn primary" data-cloud-sync style="display:none">立即同步</button><button class="btn" data-cloud-signout style="display:none">登出</button></div><div class="helper" style="margin-top:8px">第一次同步前會自動備份這台裝置上的資料。兩台裝置同時修改同一筆資料時，App 會提示你，不會直接覆蓋。</div></div>
+      <div class="setting-block"><h3>版本</h3><p>雙寶出遊個人版 <strong>${APP_RUNTIME_VERSION}</strong></p></div>
       <div class="setting-block"><h3>目前資料</h3><p>景點 ${counts.attraction}・住宿 ${counts.hotel}・餐廳 ${counts.restaurant}・其他收藏 ${counts.activity}・自訂主題 ${exploreThemes().length}・外出包 ${state.packItems.length}・行程 ${state.itineraries.length}</p></div>
-      <div class="setting-block"><h3>備份與還原</h3><p>V4.5 採「Supabase 雲端正式資料＋IndexedDB 離線快取」；JSON 匯出仍保留作額外人工備份。</p><div class="form-grid"><button class="btn" data-export-json>匯出 JSON</button><button class="btn" data-import-json>匯入 JSON</button></div></div>
+      <div class="setting-block"><h3>備份與還原</h3><p>可匯出收藏、行程與外出包的 JSON 備份。日誌照片不包含在這份備份中。</p><div class="form-grid"><button class="btn" data-export-json>匯出 JSON</button><button class="btn" data-import-json>匯入 JSON</button></div></div>
       <div class="setting-block"><h3>離線範圍</h3><p>核心資料與行程可離線使用；重新連線後再同步雲端。Google Places 網路封面、地圖、外部網站與即時資訊需網路。</p></div>`);
     hydrateCloudSyncSettings();
   }
@@ -3258,6 +3386,19 @@
   document.addEventListener('click', async ev => {
     const t=ev.target.closest('button,a,[data-open-entity],[data-open-trip]'); if(!t)return;
     if (t.matches('[data-close-modal]')) return closeModal();
+    if (t.matches('[data-simple-open]')) return enterSimpleTrip(()=>window.TwinItineraryV2.openTrip(t.dataset.simpleOpen,{day:t.dataset.simpleDay==='1'}));
+    if (t.matches('[data-simple-plan]')) return enterSimpleTrip(()=>window.TwinItineraryV2.startSimple());
+    if (t.matches('[data-simple-plan-entity]')) return enterSimpleTrip(()=>window.TwinItineraryV2.planFromEntity(t.dataset.simplePlanEntity));
+    if (t.matches('[data-simple-journal]')) {
+      if(!window.TwinJournalShell?.openDraft)return toast('日誌還在載入，請再試一次。');
+      const trip=getUpcomingTrip(), today=trip?.date===todayISO()?trip:null;
+      const places=(today?.stops||[]).filter(s=>s.dayDone||s.done).map(s=>s.title||stopTitle(s));
+      return window.TwinJournalShell.openDraft(today&&places.length?{entryDate:today.date,title:today.title,places,tripRef:today.id,summary:''}:{});
+    }
+    if (t.matches('[data-simple-all]')) {state.explore.type='';return render();}
+    if (t.matches('[data-simple-filters]')) {state.explore.advanced=!state.explore.advanced;return render();}
+    if (t.matches('[data-pack-simple-reset]')) return showModal('這趟重新勾選？',`<p>只清除勾選，不會刪除項目。</p><div class="hero-actions"><button class="btn" data-close-modal>取消</button><button class="btn primary" data-reset-pack>開始重勾</button></div>`);
+    if (t.matches('[data-view="home"]')) {setView('home');try{await reloadData();if(state.view==='home'&&!auxiliarySurfaceActive()&&!$('#simpleLink')?.value)render();}catch{}return;}
     if (t.matches('[data-view]')) return setView(t.dataset.view);
     if (t.matches('[data-view-jump]')) { state.selectedTripId=null; state.tripCompanion=false; return setView(t.dataset.viewJump); }
     if (t.matches('[data-open-entity]')) { if(ev.target.closest('[data-favorite]'))return; return setView('detail',{entityId:t.dataset.openEntity}); }
@@ -3268,6 +3409,8 @@
     if (t.matches('[data-exit-companion]')) { state.tripCompanion=false; return render(); }
     if (t.matches('[data-back-trips]')) { state.selectedTripId=null; state.tripCompanion=false; return render(); }
     if (t.matches('[data-add-entity]')) return entityForm();
+    if (t.matches('[data-explore-google]')) return exploreGoogleModal();
+    if (t.matches('[data-explore-manual]')) return entityForm(null,{prefill:{name:state.explore.query.trim().slice(0,100),type:state.explore.type}});
     if (t.matches('[data-quick-capture]')) return quickCaptureModal();
     if (t.matches('[data-inbox-open]')) return inboxModal();
     if (t.matches('[data-inbox-edit]')) { const e=getEntity(t.dataset.inboxEdit); closeModal(); if(e)return entityForm(e); }
@@ -3323,6 +3466,13 @@
     if (t.matches('[data-plan-b-text]')) return planBTextSearchModal(t.dataset.tripId,t.dataset.planBText);
     if (t.matches('[data-plan-b-saved]')) return setSavedPlanB(t.dataset.tripId,t.dataset.stopId,t.dataset.planBSaved);
     if (t.matches('[data-plan-b-google]')) { const c=state.planBGoogleCandidates?.[Number(t.dataset.planBGoogle)];if(c)return setGooglePlanB(t.dataset.tripId,t.dataset.stopId,c);return; }
+    if (t.matches('[data-trip-journal-draft]')) {
+      const trip=state.itineraries.find(x=>x.id===t.dataset.tripJournalDraft);
+      if(!trip)return;
+      if(!window.TwinJournalShell?.openDraft){toast('旅遊日誌尚未就緒');return;}
+      await window.TwinJournalShell.openDraft(buildTripJournalDraft(trip));
+      return;
+    }
     if (t.matches('[data-complete-stop]')) { const trip=state.itineraries.find(x=>x.id===state.selectedTripId),s=trip?.stops?.find(x=>x.id===t.dataset.completeStop);if(!trip||!s)return;const sid=s.id;s.done=true;s.completedAt=new Date().toISOString();trip.updatedAt=new Date().toISOString();await TwinDB.put('itineraries',trip);await reloadData();render();toast('已完成這一站','復原',async()=>{const fresh=await TwinDB.get('itineraries',trip.id),row=fresh?.stops?.find(x=>x.id===sid);if(!fresh||!row)return;row.done=false;row.completedAt='';fresh.updatedAt=new Date().toISOString();await TwinDB.put('itineraries',fresh);await reloadData();render();toast('已復原');},6000);return; }
     if (t.matches('[data-nearby]')) { if(!navigator.geolocation){toast('此裝置不支援定位');return;} navigator.geolocation.getCurrentPosition(pos=>{state.explore.userPos={lat:pos.coords.latitude,lng:pos.coords.longitude};state.explore.nearby=true;render();},()=>toast('無法取得定位，請檢查瀏覽器權限')); return; }
     if (t.matches('[data-new-trip]')) return tripForm();
@@ -3332,6 +3482,7 @@
     if (t.matches('[data-edit-stop]')) { const trip=state.itineraries.find(x=>x.id===state.selectedTripId);const s=trip?.stops?.find(x=>x.id===t.dataset.editStop);if(s)return addStopForm(trip.id,s); }
     if (t.matches('[data-delete-stop]')) { const trip=state.itineraries.find(x=>x.id===state.selectedTripId);if(trip){trip.stops=(trip.stops||[]).filter(x=>x.id!==t.dataset.deleteStop).map((x,i)=>({...x,order:i+1}));trip.scheduleDirty=true;trip.updatedAt=new Date().toISOString();await TwinDB.put('itineraries',trip);await reloadData();closeModal();render();toast('站點已刪除；可重新排時間');}return; }
     if (t.matches('[data-add-to-trip]')) return pickTripForEntity(t.dataset.addToTrip);
+    if (t.matches('[data-new-v2-from-entity]')) { closeModal();return TwinItineraryV2.planFromEntity(t.dataset.newV2FromEntity); }
     if (t.matches('[data-pick-trip]')) return addEntityToTrip(t.dataset.pickTrip,t.dataset.entity);
     if (t.matches('[data-create-trip-for-entity]')) { const entityId=t.dataset.createTripForEntity;closeModal();tripForm();toast(`建立行程後，可再加入「${getEntity(entityId)?.name||''}」`);return; }
     if (t.matches('[data-nav-url]')) { const url=t.dataset.navUrl;if(url)window.open(url,'_blank','noopener');return; }

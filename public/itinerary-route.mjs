@@ -309,7 +309,9 @@ async function decorateArrange() {
   if (card) card.outerHTML = html;
   else {
     const timeline = screen.querySelector('.it2-timeline');
-    if (timeline) timeline.insertAdjacentHTML('beforebegin', html);
+    const tools=screen.querySelector('[data-simple-road-tools]');
+    if(tools)tools.insertAdjacentHTML('afterbegin',html);
+    else if (timeline) timeline.insertAdjacentHTML('beforebegin', html);
   }
   decorateLegs(screen);
 }

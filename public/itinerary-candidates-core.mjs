@@ -1,3 +1,4 @@
+import {normalizeVisitEvidence} from './mobile-simple-plan.mjs';
 const CANDIDATE_MODEL = 'itinerary-candidate-v1';
 
 function text(value = '', max = 240) {
@@ -49,7 +50,11 @@ export function candidateFromEntity(entity = {}) {
     entityType: entity.entityType || 'attraction',
     latitude: entity.latitude,
     longitude: entity.longitude,
-    address: [entity.county || entity.cityRaw, entity.district].filter(Boolean).join(' '),
+    address: entity.address || [entity.county || entity.cityRaw, entity.district].filter(Boolean).join(' '),
+    placeId: entity.googlePlaceId,
+    googleMapsUrl: entity.googleMapsUrl,
+    businessStatus:entity.businessStatus,
+    visitEvidence:entity.visitEvidence,
     favorite: !!entity.favorite,
     tags: entity.tags || []
   });
@@ -74,6 +79,7 @@ export function candidateFromExternal(place = {}) {
     rating: place.rating,
     userRatingCount: place.userRatingCount,
     businessStatus: place.businessStatus || '',
+    visitEvidence:place.visitEvidence,
     openNow: typeof place.openNow === 'boolean' ? place.openNow : null,
     sourceQuery: place.sourceQuery || '',
     sourceRank: place.sourceRank
@@ -111,7 +117,9 @@ export function candidateFromStop(stop = {}) {
     address: stop.address,
     googleMapsUrl: stop.googleMapsUrl,
     rating: stop.rating,
-    userRatingCount: stop.userRatingCount
+    userRatingCount: stop.userRatingCount,
+    businessStatus:stop.businessStatus,
+    visitEvidence:stop.visitEvidence
   });
 }
 
@@ -137,6 +145,7 @@ export function normalizeCandidate(input = {}) {
     rating: numberOrNull(input.rating),
     userRatingCount: numberOrNull(input.userRatingCount),
     businessStatus: text(input.businessStatus, 80),
+    visitEvidence:normalizeVisitEvidence(input.visitEvidence),
     openNow: typeof input.openNow === 'boolean' ? input.openNow : null,
     favorite: !!input.favorite,
     tags: uniq((Array.isArray(input.tags) ? input.tags : []).map(v => text(v, 40))).slice(0, 12),
@@ -179,6 +188,8 @@ export function mergeCandidatePool(...pools) {
       googleMapsUrl: primary.googleMapsUrl || secondary.googleMapsUrl,
       rating: primary.rating ?? secondary.rating,
       userRatingCount: primary.userRatingCount ?? secondary.userRatingCount,
+      businessStatus: primary.businessStatus || secondary.businessStatus,
+      visitEvidence: [...new Map([...primary.visitEvidence,...secondary.visitEvidence].map(row=>[JSON.stringify(row),row])).values()],
       favorite: primary.favorite || secondary.favorite,
       tags: uniq([...(primary.tags || []), ...(secondary.tags || [])])
     }));
