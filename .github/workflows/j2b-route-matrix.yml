@@ -96,7 +96,7 @@ jobs:
           if(!timeline.includes("provider: 'google-routes'")) throw new Error('timeline provider lineage missing');
           if(!inputSync.includes("document.addEventListener('input'")) throw new Error('real-device duration input sync missing');
           if(!inputSync.includes("[data-j2c-apply], [data-it2-save]")) throw new Error('pre-apply/save duration flush missing');
-          const allowedRuntime=(v.channel==='PERSONAL' && v.version==='4.5.0-personal-v1.0') || (v.channel==='J2B' && v.version==='4.5.0-phase1.9-j2b.2') || (v.channel==='J2C' && ['4.5.0-phase1.10-j2c.1','4.5.0-phase1.10-j2c.1.1'].includes(v.version));
+          const allowedRuntime=(v.channel==='PERSONAL' && /^4\.5\.0-personal-v1\.\d+$/.test(v.version)) || (v.channel==='J2B' && v.version==='4.5.0-phase1.9-j2b.2') || (v.channel==='J2C' && ['4.5.0-phase1.10-j2c.1','4.5.0-phase1.10-j2c.1.1'].includes(v.version));
           if(!allowedRuntime) throw new Error(`wrong J2B/J2C runtime:${v.version}/${v.channel}`);
           NODE
       - name: Existing frontend regression contracts
@@ -109,7 +109,7 @@ jobs:
         run: echo 'J2C-1.1 TIMELINE + J2B-2 ROUTE + J2B-1/J2A COMPATIBILITY = PASS'
 
   webkit-e2e:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5

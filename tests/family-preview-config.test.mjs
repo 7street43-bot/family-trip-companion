@@ -18,6 +18,10 @@ test('preview fails closed for missing scope, wrong host, production origins or 
 test('explicit preview stays isolated and the canonical production origin stays compatible',()=>{
  assert.equal(pick(preview,allowed).url,allowed.PREVIEW_SUPABASE_URL);
  assert.equal(pick(prod,{CONTEXT:'production'}).url,target.url);
+ assert.equal(pick(prod,{}).url,target.url);
+ assert.equal(pick(preview,{}).configured,false);
+ assert.equal(pick(prod,{CONTEXT:'branch-deploy'}).configured,false);
+ assert.equal(pick('https://comfy-heliotrope-475c71.netlify.app.invalid',{}).configured,false);
  assert.equal(pick(preview,{CONTEXT:'production'}).configured,false);
 });
 
