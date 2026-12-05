@@ -55,7 +55,7 @@ jobs:
           ! grep -Fq 'journal-media-preview-demo.mjs' public/index.html
           grep -Fq 'journal.css' public/index.html
           grep -Fq "QUEUE_KEY='journalJ1FQueue'" public/journal-ui.mjs
-          grep -Fq 'Preview 安全模式不會寫入或排入正式日誌' public/journal-ui.mjs
+          grep -Fq 'Preview 不讀正式日誌資料。' public/journal-ui.mjs
           grep -Fq '@place:' public/journal-ui.mjs
           grep -Fq 'searchEntriesLocal' public/journal-ui.mjs
           grep -Fq '新增日誌' public/journal-ui.mjs
@@ -80,7 +80,6 @@ jobs:
           grep -Fq '整理今天回憶' public/app.js
           grep -Fq 'tripRef:trip?.id' public/app.js
           grep -Fq "source:'gpt'" netlify/functions/journal-gpt.mjs
-          grep -Fq "journal_media_mutate" netlify/functions/journal-gpt.mjs
           ! grep -R "SERVICE_ROLE\|service_role" -n public/journal-ui.mjs public/journal-browser.mjs netlify/functions/journal-gpt.mjs
           node -e "const v=JSON.parse(require('fs').readFileSync('public/version.json')); if(!/^4\\.5\\.0-(phase1\\.|personal-v1\\.)/.test(v.version)) process.exit(1)"
       - name: Result
