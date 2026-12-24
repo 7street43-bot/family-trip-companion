@@ -3340,7 +3340,7 @@
     showModal('設定與資料', `<div class="setting-block"><h3>App 顯示名稱</h3><p>可以把頁首「雙寶出遊」改成你自己的名稱。</p><div class="field"><input id="appTitleSetting" type="text" value="${esc(currentAppTitle())}" maxlength="20" placeholder="例如：雙寶出遊" /></div><button class="btn primary full" style="margin-top:10px" data-save-app-title>儲存名稱</button><div class="helper" style="margin-top:8px">會同步到 App 頁首與瀏覽器標題；已加入主畫面的圖示名稱可能受 PWA 安裝快取限制。</div></div>
       <div class="setting-block"><h3>頁首圖示</h3><p>可以把名稱左邊的熊改成自己的家庭圖示；只影響 App 內頁首，不會強制改手機主畫面 PWA 圖示。</p><div class="brand-icon-setting"><div class="brand-icon-preview">${state.settings.appIconImage?`<img src="${esc(state.settings.appIconImage)}" alt="目前圖示" />`:'🐻'}</div><div class="field"><input id="appIconSetting" type="file" accept="image/*" /><div class="helper">會自動裁成正方形並縮到 256×256。</div></div></div><div class="form-actions"><button class="btn" data-reset-app-icon>恢復熊圖示</button><button class="btn primary" data-save-app-icon>儲存圖示</button></div></div>
       <div class="setting-block"><h3>雙寶生日</h3><p>只有填寫後，才會啟用「適合目前年齡」；未有結構化年齡資料的景點不會被猜測。</p><div class="field"><input id="birthdateSetting" type="date" value="${esc(state.settings.childBirthdate||'')}" /></div><button class="btn primary full" style="margin-top:10px" data-save-birthdate>儲存生日</button></div>
-      <div class="setting-block"><h3>我的帳號與同步</h3><p>使用同一個帳號，可以在自己的手機和電腦使用同一份收藏、行程、主題與外出包。沒有網路時，仍可使用已存到這台裝置的資料。</p><div id="cloudSyncStatus" class="helper" style="margin-bottom:10px">正在檢查同步狀態…</div><div class="form-grid"><button class="btn primary full" data-cloud-login>寄送 Email 登入連結</button><button class="btn" data-cloud-bootstrap style="display:none">開始使用雲端同步</button><button class="btn primary" data-cloud-sync style="display:none">立即同步</button><button class="btn" data-cloud-signout style="display:none">登出</button></div><div class="helper" style="margin-top:8px">第一次同步前會自動備份這台裝置上的資料。兩台裝置同時修改同一筆資料時，App 會提示你，不會直接覆蓋。</div></div>
+      <div class="setting-block"><h3>我的帳號與同步</h3><p>使用同一個帳號，可以在自己的手機和電腦使用同一份收藏、行程、主題與外出包。沒有網路時，仍可使用已存到這台裝置的資料。</p><div id="cloudSyncStatus" class="helper" style="margin-bottom:10px">正在檢查同步狀態…</div><div class="form-grid"><button class="btn primary full" data-cloud-login>寄送 Email 登入信</button><button class="btn" data-cloud-bootstrap style="display:none">開始使用雲端同步</button><button class="btn primary" data-cloud-sync style="display:none">立即同步</button><button class="btn" data-cloud-signout style="display:none">登出</button></div><div class="helper" style="margin-top:8px">第一次同步前會自動備份這台裝置上的資料。兩台裝置同時修改同一筆資料時，App 會提示你，不會直接覆蓋。</div></div>
       <div class="setting-block"><h3>版本</h3><p>雙寶出遊個人版 <strong>${APP_RUNTIME_VERSION}</strong></p></div>
       <div class="setting-block"><h3>目前資料</h3><p>景點 ${counts.attraction}・住宿 ${counts.hotel}・餐廳 ${counts.restaurant}・其他收藏 ${counts.activity}・自訂主題 ${exploreThemes().length}・外出包 ${state.packItems.length}・行程 ${state.itineraries.length}</p></div>
       <div class="setting-block"><h3>備份與還原</h3><p>可匯出收藏、行程與外出包的 JSON 備份。日誌照片不包含在這份備份中。</p><div class="form-grid"><button class="btn" data-export-json>匯出 JSON</button><button class="btn" data-import-json>匯入 JSON</button></div></div>
@@ -3492,7 +3492,7 @@
     if (t.matches('[data-add-pack]')) return packItemForm();
     if (t.matches('[data-delete-pack]')) { const item=state.packItems.find(x=>x.id===t.dataset.deletePack), ps=state.packState.find(x=>x.itemId===item?.id);if(!item)return;state.deletedPack={item,ps};await TwinDB.remove('packItems',item.id);await TwinDB.remove('packState',item.id);await reloadData();render();toast('已刪除','復原',async()=>{if(state.deletedPack){await TwinDB.put('packItems',state.deletedPack.item);if(state.deletedPack.ps)await TwinDB.put('packState',state.deletedPack.ps);state.deletedPack=null;await reloadData();render();toast('已復原');}},5000);return; }
     if (t.matches('[data-reset-pack]')) { for(const item of state.packItems) await TwinDB.put('packState',{itemId:item.id,checked:false,updatedAt:new Date().toISOString()});const trip=getUpcomingTrip();if(trip)await TwinDB.put('settings',{key:'packContextTripId',value:trip.id});await reloadData();closeModal();render();toast('外出包已全部重置');return; }
-    if (t.matches('[data-cloud-login]')) { try{await TwinCloudSync.signInWithGoogle();}catch(err){toast(`Google 登入啟動失敗：${err.message||err}`);}return; }
+    if (t.matches('[data-cloud-login]')) { toast('登入功能尚未載入，請重新整理 App 後再試。');return; }
     if (t.matches('[data-cloud-bootstrap]')) { try{const r=await TwinCloudSync.bootstrap();await reloadData();render();settingsModal();toast(r.initialized?`Cloud Sync 初始化完成｜pull ${r.pulled} / push ${r.pushed}`:'Cloud Sync 已初始化');}catch(err){toast(`Cloud Sync 初始化失敗：${err.message||err}`,'',null,8000);}return; }
     if (t.matches('[data-cloud-sync]')) { try{const r=await cloudSyncAndRefresh();settingsModal();toast(`同步完成｜pull ${r.pulled||0} / push ${r.pushed||0} / delete ${r.deleted||0}`);}catch(err){toast(`同步停止：${err.message||err}`,'',null,9000);}return; }
     if (t.matches('[data-cloud-gate]')) { try{const rows=await TwinCloudSync.cloudGate();const fail=rows.some(x=>x.status==='FAIL'),wait=rows.some(x=>x.status==='WAIT');showModal('V4.5 Cloud Sync Gate',`<div class="setting-block acceptance-gate ${fail?'fail':wait?'':'pass'}"><h3>${fail?'CLOUD GATE FAIL':wait?'CLOUD GATE WAIT':'CLOUD GATE PASS'}</h3>${rows.map(x=>`<p><strong>${esc(x.id)}</strong>｜${esc(x.status)}｜${esc(x.detail||'')}</p>`).join('')}</div>`);}catch(err){toast(`Cloud Gate 失敗：${err.message||err}`,'',null,8000);}return; }
@@ -3511,6 +3511,7 @@
 
   modalRoot.addEventListener('click',ev=>{if(ev.target===modalRoot)closeModal();});
   settingsBtn.addEventListener('click',settingsModal);
+  window.addEventListener('trip-cloud-synced',()=>{if($('#cloudSyncStatus'))hydrateCloudSyncSettings();});
   importInput.addEventListener('change',async()=>{const file=importInput.files?.[0];if(!file)return;try{await importJsonFile(file);}catch(err){toast(`匯入失敗：${err.message}`);}finally{importInput.value='';}});
   window.addEventListener('online',()=>{render();scheduleInboxAutomation(100);}); window.addEventListener('offline',render);
   document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') scheduleInboxAutomation(50);});
@@ -3520,6 +3521,14 @@
     try {
       await ensureSeeded(); await reloadData(); const persistenceResult=await finalizePersistenceGateIfPending(); render(); scheduleInboxAutomation(150); if(persistenceResult)toast(`Persistence Gate ${persistenceResult.status}`, '', null, 7000);
       if(window.TwinCloudSync){TwinCloudSync.getStatus().then(async st=>{if(!st.authenticated)return;try{await cloudSyncAndRefresh();await TwinCloudSync.subscribe(()=>{setTimeout(()=>cloudSyncAndRefresh().catch(()=>{}),250);});}catch(err){console.warn('Cloud sync startup:',err);}}).catch(()=>{});}
+      // The email link was verified and persisted in this exact App context. Reopen
+      // settings once after the same-context reload; the normal sync boot path
+      // remains responsible for loading cloud data and subscribing.
+      try {
+        if(sessionStorage.getItem('twinReopenSyncSettings')==='1'){
+          sessionStorage.removeItem('twinReopenSyncSettings');settingsModal();
+        }
+      } catch (_) {}
       if ('serviceWorker' in navigator) {
         let reloading = false;
         navigator.serviceWorker.addEventListener('controllerchange', () => {
