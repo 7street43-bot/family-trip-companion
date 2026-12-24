@@ -23,6 +23,8 @@
   const ACCOUNT_BACKUP_PREFIX = 'cloudAccountSwitchBackup';
   const WORKSPACE_BACKUP_PREFIX = 'cloudWorkspaceSwitchBackup';
 
+  async function loadSdk() {return await import(CLIENT_MODULE);}
+
   async function fetchConfig() {
     const res = await fetch('/api/cloud-config', { cache:'no-store' });
     if (!res.ok) throw new Error(`cloud_config_http_${res.status}`);
@@ -40,7 +42,7 @@
       STATE.config = cfg;
       if (!STATE.configured) return { configured:false, authenticated:false };
 
-      const mod = await import(CLIENT_MODULE);
+      const mod = await loadSdk();
       STATE.client = mod.createClient(cfg.url, cfg.publishableKey, {
         auth: { persistSession:true, autoRefreshToken:true, detectSessionInUrl:true }
       });
@@ -98,6 +100,92 @@
     });
     if (error) throw error;
     return data;
+  }
+
+  function emailLoginInput(rawEmail) {
+    const email=String(rawEmail||'').trim().toLowerCase();
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('email_invalid');
+    return email;
+  }
+
+  async function personalEmailAuthClient() {
+    const c=await client();
+    const siteOrigin=String(STATE.config?.siteOrigin||'').replace(/\/$/,'');
+    if(!siteOrigin||location.origin!==siteOrigin) throw new Error('cloud_site_origin_mismatch');
+    return {c,siteOrigin};
+  }
+
+  async function sendEmailLoginLink(rawEmail) {
+    const email=emailLoginInput(rawEmail);
+    const {c,siteOrigin}=await personalEmailAuthClient();
+    const {error}=await c.auth.signInWithOtp({
+      email,options:{emailRedirectTo:siteOrigin+(location.pathname||'/'),shouldCreateUser:true}
+    });
+    if(error)throw error;
+    return {email};
+  }
+
+  function parseEmailLoginLink(rawLink, siteOrigin) {
+    let parsed, redirect;
+    try {
+      const value=String(rawLink||'').trim();
+      if(value.length>2048)throw new Error();
+      parsed=new URL(value);
+      redirect=new URL(parsed.searchParams.get('redirect_to')||'');
+    }catch(_){throw new Error('email_link_invalid');}
+    // Accept only the canonical Auth confirmation URL issued for this App.
+    // The pasted URL is never navigated, fetched, logged, or stored.
+    const token=parsed.searchParams.get('token');
+    const type=parsed.searchParams.get('type');
+    if(parsed.protocol!=='https:'||parsed.origin!==new URL(STATE.config.url).origin||
+       parsed.pathname!=='/auth/v1/verify'||parsed.username||parsed.password||parsed.hash||
+       parsed.searchParams.getAll('token').length!==1||parsed.searchParams.getAll('type').length!==1||
+       parsed.searchParams.getAll('redirect_to').length!==1||
+       !['magiclink','signup','email'].includes(type)||
+       !/^[A-Za-z0-9_-]{32,200}$/.test(token||'')||
+       redirect.origin!==siteOrigin||redirect.username||redirect.password||redirect.hash)
+      throw new Error('email_link_invalid');
+    return token;
+  }
+
+  async function verifyEmailLoginLink(rawEmail, rawLink) {
+    const email=emailLoginInput(rawEmail);
+    const {c,siteOrigin}=await personalEmailAuthClient();
+    const token_hash=parseEmailLoginLink(rawLink,siteOrigin);
+    const before=await c.auth.getSession();
+    if(before.error)throw before.error;
+    if(before.data?.session)throw new Error('cloud_auth_already_signed_in');
+    // Verify without persisting an unconfirmed account in the App. If the
+    // email does not match the user's explicit choice, refuse the session.
+    const mod=await loadSdk();
+    const transient=mod.createClient(STATE.config.url,STATE.config.publishableKey,{
+      auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false,storageKey:'twin-link-verification'}
+    });
+    const {data,error}=await transient.auth.verifyOtp({token_hash,type:'email'});
+    if(error)throw error;
+    const session=data?.session, verified=session?.user;
+    if(!verified?.id||!session?.access_token||!session?.refresh_token||
+       String(verified.email||'').toLowerCase()!==email){
+      if(session)await transient.auth.signOut({scope:'local'}).catch(()=>{});
+      throw new Error('cloud_auth_email_mismatch');
+    }
+    // Use only the SDK's normal session API; tokens never enter App storage,
+    // clipboard, URL, logs or network destinations apart from Supabase Auth.
+    const concurrent=await c.auth.getSession();
+    if(concurrent.error||concurrent.data?.session){
+      await transient.auth.signOut({scope:'local'}).catch(()=>{});
+      throw new Error('cloud_auth_already_signed_in');
+    }
+    const live=await c.auth.setSession({access_token:session.access_token,refresh_token:session.refresh_token});
+    if(live.error)throw live.error;
+    if(live.data?.session?.user?.id!==verified.id) {
+      await c.auth.signOut({scope:'local'}).catch(()=>{});
+      throw new Error('cloud_auth_session_unverified');
+    }
+    await enforceAccountBoundary(verified);
+    const current=await c.auth.getSession();
+    if(current.error||current.data?.session?.user?.id!==verified.id)throw new Error('cloud_auth_session_unverified');
+    return {email};
   }
 
   async function signOut() {
@@ -603,7 +691,7 @@
   }
 
   window.TwinCloudSync = {
-    init,getStatus,signInWithGoogle,signOut,ensureWorkspace,listWorkspaces,
+    init,getStatus,signInWithGoogle,sendEmailLoginLink,verifyEmailLoginLink,signOut,ensureWorkspace,listWorkspaces,
     createFamilyInvite,redeemFamilyInvite,revokeFamilyInvite,removeFamilyMember,leaveFamilyWorkspace,switchWorkspace,
     pullSince,pushRecord,bootstrap,syncNow,cloudGate,subscribe,
     get configured(){return STATE.configured;},
