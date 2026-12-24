@@ -39,7 +39,9 @@ try{
  assert.equal(await a.page.locator('#journalQuickForm [name=title]').inputValue(),title);
  await a.page.locator('#journalQuickForm [name=summary]').fill('超棒的園內午餐，回程先睡一下。');
  await a.page.locator('#journalQuickForm [type=submit]').click();
- await a.page.locator('#journalEditForm').waitFor().catch(async e=>{console.error((await a.page.locator('#journalOverlay').innerText()).slice(0,800));throw e;});
+ await a.page.locator('#journalReadView').waitFor().catch(async e=>{console.error((await a.page.locator('#journalOverlay').innerText()).slice(0,800));throw e;});
+ await a.page.locator('[data-journal-edit]').click();
+ await a.page.locator('#journalEditForm').waitFor();
  await a.page.locator('[data-journal-media-files]').setInputFiles({name:'fixture.png',mimeType:'image/png',buffer:png});
  await a.page.locator('[data-journal-media-upload]').click();
  await a.page.getByText('已加入 1 張照片。').waitFor();
@@ -54,7 +56,7 @@ try{
    await page.locator('[data-journal-live-search]').fill('園內午餐');
    await page.locator('[data-journal-select]').filter({hasText:title}).click();
    await page.getByRole('img',{name:'旅遊日誌照片'}).waitFor();
-   assert.match(await page.locator('#journalEditForm [name=summary]').inputValue(),/超棒的園內午餐/);
+   assert.match(await page.locator('#journalReadView').innerText(),/超棒的園內午餐/);
  }
  const saved=await a.page.evaluate(async()=>{
   const binding=(await import('/journal-browser.mjs')).default;

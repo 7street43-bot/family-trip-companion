@@ -1,10 +1,11 @@
 import journalBinding from './journal-browser.mjs';
 import journalShell from './journal-shell.mjs';
+import {journalReadingSections,journalIntroUrl} from './journal-reader-core.mjs';
 import {safeTakenAt,validatePhotoFile} from './journal-media-ui.mjs';
 
 const QUEUE_KEY='journalJ1FQueue';
 const PLACE_PREFIX='@place:';
-const state={open:false,status:null,recent:[],searchCorpus:[],searchResults:[],selected:null,pending:[],loading:false,message:'',messageType:'',searchQuery:'',draft:null,composing:false};
+const state={open:false,status:null,recent:[],searchCorpus:[],searchResults:[],selected:null,pending:[],loading:false,message:'',messageType:'',searchQuery:'',draft:null,composing:false,editing:false,preview:null};
 
 export function splitCsv(value=''){return [...new Set(String(value).split(/[，,]/).map(x=>x.trim()).filter(Boolean))].slice(0,30);}
 export function todayLocal(d=new Date()){const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
@@ -92,7 +93,14 @@ function quickForm(){
     <div class="journal-actions"><button class="journal-primary" type="submit">儲存日誌</button><button class="journal-secondary" type="button" data-journal-cancel-new>取消</button></div>
   </form>`;
 }
-function entryButton(e){const places=extractPlaces(e);return `<button class="journal-item ${state.selected?.entry?.id===e.id?'active':''}" data-journal-select="${esc(e.id)}"><div class="journal-item-title"><strong>${esc(entryLabel(e))}</strong></div><small>${esc(fmtDate(e.entry_date))}</small>${places.length?`<div class="journal-place-line">📍 ${places.map(esc).join('、')}</div>`:''}${e.summary?`<p>${esc(e.summary)}</p>`:''}</button>`;}
+function entryButton(e){
+ const places=extractPlaces(e),sections=journalReadingSections(e.summary,places,visibleTags(e.tags).includes('行程日誌')),days=sections.filter(s=>s.date);
+ const date=days.length>1?fmtDate(days[0].date)+' ～ '+fmtDate(days.at(-1).date):fmtDate(e.entry_date);
+ const prose=sections.flatMap(s=>s.items.filter(i=>i.kind==='note').map(i=>i.text.trim())).filter(Boolean).join(' ');
+ const list=places.slice(0,3).map(esc).join('、')+(places.length>3?' · 另 '+(places.length-3)+' 項':'');
+ return `<button class="journal-item ${state.selected?.entry?.id===e.id?'active':''}" data-journal-select="${esc(e.id)}"><div class="journal-item-top"><span class="journal-item-date">${esc(date)}</span>${days.length>1?'<span class="journal-item-duration">'+days.length+' 天</span>':''}</div><div class="journal-item-title"><strong>${esc(entryLabel(e))}</strong><span class="journal-item-chevron" aria-hidden="true">›</span></div>${places.length?`<div class="journal-place-line">📍 ${list}</div>`:''}${prose?`<p>${esc(prose)}</p>`:''}</button>`;
+}
+
 function searchResultsHtml(){
   const result=state.searchQuery?state.searchResults:state.recent;
   let body='';
@@ -123,11 +131,43 @@ async function primeSearchCorpus(){
 }
 function mainHtml(){if(state.composing||state.draft)return quickForm();return '<button class="journal-new-btn" type="button" data-journal-new>＋ 新增日誌</button>'+simpleSearchHtml();}
 
+function stopReadTitle(item){
+ const url=journalIntroUrl(item.url);
+ return '<strong>'+(url?'<a class="journal-intro-link" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer" aria-label="'+esc(item.title+'，開啟介紹網頁')+'">'+esc(item.title)+' <span aria-hidden="true">↗</span></a>':esc(item.title))+'</strong>';
+}
+function readingHtml(e,{preview=false,planned=false}={}){
+ const places=extractPlaces(e),sections=journalReadingSections(e.summary,places,visibleTags(e.tags).includes('行程日誌')),days=sections.filter(s=>s.date);
+ const date=days.length>1?fmtDate(days[0].date)+' ～ '+fmtDate(days.at(-1).date):fmtDate(e.entry_date);
+ const counts=sections.reduce((n,s)=>n+s.items.filter(i=>i.kind==='stop').length,0);
+ const detail=sections.map((s,i)=>'<section class="journal-memory-day">'+(s.date?'<header class="journal-day-head"><span>DAY '+(days.indexOf(s)+1)+'</span><h4>'+esc(fmtDate(s.date))+'</h4></header>':'')+'<div class="journal-memory-lines">'+s.items.map(item=>item.kind==='stop'?'<div class="journal-memory-stop"><span class="journal-timeline-dot" aria-hidden="true"></span><div><small>'+esc(item.time||'彈性時間')+'</small>'+stopReadTitle(item)+(item.note?'<p>'+esc(item.note)+'</p>':'')+'</div></div>':'<div class="journal-memory-note">'+esc(item.text)+'</div>').join('')+'</div></section>').join('');
+ return '<article id="journalReadView" class="journal-memory" aria-label="旅遊日誌閱讀">'+
+  '<div class="journal-reading-toolbar"><button class="journal-secondary" type="button" '+(preview?'data-journal-preview-back':'data-journal-back')+'>'+ (preview?'‹ 返回行程':'‹ 返回日誌')+'</button>'+(preview?'':'<button class="journal-primary" type="button" data-journal-edit>編輯日誌</button>')+'</div>'+
+  (!preview&&state.message?'<div class="journal-alert '+esc(state.messageType)+'">'+esc(state.message)+'</div>':'')+'<div class="journal-memory-hero"><div class="journal-memory-kicker">'+(preview?'預覽 · 不會儲存':'雙寶旅行回憶')+'</div><h3>'+esc(entryLabel(e))+'</h3><p>'+esc(date)+'</p><div class="journal-memory-meta">'+(days.length?'<span>'+days.length+' 天</span>':'')+(counts?'<span>'+counts+(planned?' 個規劃站點':' 個到訪站點')+'</span>':'')+'</div></div>'+
+  (preview?'<p class="journal-preview-notice">'+(planned?'這是根據原始計畫產生的預覽，尚未實際到訪。':'這是已勾選實際到訪的預覽，不會修改或儲存日誌。')+'</p>':'')+
+  '<div class="journal-memory-content"><h4 class="journal-content-heading">'+(days.length?(planned?'每日規劃':'旅行足跡與回憶'):'旅行心得')+'</h4>'+(detail||'<p class="journal-empty">還沒有紀錄。</p>')+'</div>'+
+  (!preview?'<section id="journalMediaSection" class="journal-media-section journal-reading-media" data-read-only="true" data-entry-id="'+esc(e.id)+'"></section>':'<div class="journal-preview-photo">旅行照片可在正式日誌中加入。</div>')+
+  (places.length?'<details class="journal-memory-places"><summary>'+ (planned?'規劃地點':'去過的地方')+' · '+places.length+' 項</summary><div>'+places.map(p=>'<span>'+esc(p)+'</span>').join('')+'</div></details>':'')+'</article>';
+}
+function viewHtml(){
+ if(state.preview){const p=state.preview;return readingHtml({id:'',title:p.title,summary:p.summary,entry_date:p.entryDate,tags:encodePlaceTags(p.places,p.tags)},{preview:true,planned:!!p.planned});}
+ if(state.selected?.entry&&!state.editing)return readingHtml(state.selected.entry);
+ return editorHtml();
+}
+function scrollJournalTop(){const el=root()?.querySelector('.journal-body');if(el)el.scrollTop=0;const right=root()?.querySelector('.journal-right');if(right)right.scrollTop=0;}
+function openPreview(input={}){
+ state.open=true;state.selected=null;state.draft=null;state.composing=false;state.editing=false;
+ state.preview={...normalizeTripDraft(input),planned:!!input.planned};clearMessage();
+ journalShell.setSelectedEntryId(null);journalShell.setOpen(true);render();scrollJournalTop();return true;
+}
+function editSelected(){if(!state.selected?.entry||state.preview)return;state.editing=true;clearMessage();render();scrollJournalTop();}
+function cancelEdit(){state.editing=false;clearMessage();render();scrollJournalTop();}
+
 function editorHtml(){
   const e=state.selected?.entry;
   if(!e)return `<div class="journal-editor"><div class="journal-empty">點一篇日誌即可查看或修改。</div></div>`;
   const places=extractPlaces(e),tags=visibleTags(e.tags);
   return `<form id="journalEditForm" class="journal-editor" data-id="${esc(e.id)}" data-version="${Number(e.version)||1}">
+    ${state.message?`<div class="journal-alert ${esc(state.messageType)}">${esc(state.message)}</div>`:''}
     <div class="journal-editor-head"><button class="journal-back-btn" type="button" data-journal-back>返回日誌</button><h3>編輯日誌</h3></div>
     <div class="journal-field"><label>實際去過地點（可增刪，以逗號分隔）<input name="places" value="${esc(places.join(', '))}"></label></div>
     <input name="tags" type="hidden" value="${esc(tags.join(', '))}">
@@ -139,7 +179,7 @@ function editorHtml(){
     </div>
     <section id="journalMediaSection" class="journal-media-section" data-entry-id="${esc(e.id)}"></section>
     <div class="journal-actions">
-      <button class="journal-primary" type="submit">儲存修改</button>
+      <button class="journal-primary" type="submit">儲存修改</button><button type="button" class="journal-secondary" data-journal-cancel-edit>取消編輯</button>
     </div>
   </form>`;
 }
@@ -149,22 +189,22 @@ function render(){
   r.hidden=!state.open;journalShell.setOpen(state.open);
   if(!state.open){journalShell.rendered({open:false,tab:'quick',selectedEntryId:null,pending:state.pending.length,loading:false});return;}
   r.classList.toggle('journal-loading',state.loading);
-  const panelClass='journal-panel'+(state.selected?' has-selection':'')+((state.composing||state.draft)?' has-composer':'');
+  const panelClass='journal-panel'+(state.selected||state.preview?' has-selection':'')+(state.preview?' has-preview':'')+(state.selected&&!state.editing?' has-reader':'')+((state.composing||state.draft)?' has-composer':'');
   r.innerHTML=`<section class="${panelClass}" role="dialog" aria-modal="true" aria-labelledby="journalTitle">
     <div class="journal-head">
       <div class="journal-head-copy"><h2 id="journalTitle">旅遊日誌</h2></div>
       <button class="journal-close" type="button" data-journal-close aria-label="關閉">×</button>
     </div>
     <div class="journal-body">
-      <div class="journal-left">${state.message?`<div class="journal-alert ${esc(state.messageType)}">${esc(state.message)}</div>`:''}${statusHtml()}${mainHtml()}</div>
-      <div class="journal-right">${editorHtml()}</div>
+      <div class="journal-left">${state.message&&!state.selected?`<div class="journal-alert ${esc(state.messageType)}">${esc(state.message)}</div>`:''}${statusHtml()}${mainHtml()}</div>
+      <div class="journal-right">${viewHtml()}</div>
     </div>
   </section>`;
   journalShell.rendered({open:true,tab:'quick',selectedEntryId:state.selected?.entry?.id||null,pending:state.pending.length,loading:state.loading});
 }
 
 async function openJournal(){
-  state.open=true;journalShell.setOpen(true);clearMessage();await refreshStatus();
+  state.preview=null;state.open=true;journalShell.setOpen(true);clearMessage();await refreshStatus();
   state.pending=await readQueue(await queueScope());syncFab();
   // The composer accepts input immediately. Do not replace it as background
   // history or an earlier queue flush resolves.
@@ -173,6 +213,7 @@ async function openJournal(){
   return true;
 }
 async function openDraft(input={}){
+  state.preview=null;state.editing=false;
   if(input.tripRef){
     const st=await refreshStatus();
     if(st?.authenticated&&st?.originMatch&&navigator.onLine){
@@ -192,7 +233,7 @@ async function openDraft(input={}){
   render();
   return true;
 }
-function closeJournal(){state.open=false;state.composing=false;state.draft=null;state.selected=null;journalShell.setSelectedEntryId(null);journalShell.setOpen(false);render();document.getElementById('journalNavBtn')?.focus?.();return true;}
+function closeJournal(){state.preview=null;state.editing=false;state.open=false;state.composing=false;state.draft=null;state.selected=null;journalShell.setSelectedEntryId(null);journalShell.setOpen(false);render();document.getElementById('journalNavBtn')?.focus?.();return true;}
 function formInput(fd){const places=splitCsv(fd.get('places')),tags=splitCsv(fd.get('tags')),tripRef=String(fd.get('tripRef')||'').trim();return {entryDate:String(fd.get('entryDate')||todayLocal()),timezone:'Asia/Taipei',title:String(fd.get('title')||'').trim()||null,summary:String(fd.get('summary')||'').trim(),tags:encodePlaceTags(places,tags),participants:splitCsv(fd.get('participants')),tripRef:tripRef||null};}
 function resetQuickForm(form){state.draft=null;state.composing=false;form.reset();if(form.elements.entryDate)form.elements.entryDate.value=todayLocal();if(form.elements.tripRef)form.elements.tripRef.value='';}
 let savingQuick=false;
@@ -242,21 +283,21 @@ async function saveQuick(form){
   finally{savingQuick=false;if(submit)submit.disabled=false;}
 }
 
-async function selectEntry(id){state.composing=false;state.draft=null;state.loading=true;render();try{state.selected=await journalBinding.getEntry(id,{includeRevisions:false});journalShell.setSelectedEntryId(state.selected?.entry?.id||id);}catch(err){setMessage(err?.message||'讀取日誌失敗。','error');}finally{state.loading=false;render();}}
-async function saveEdit(form){const id=form.dataset.id,version=Number(form.dataset.version),fd=new FormData(form),input=formInput(fd),patch={entryDate:input.entryDate,title:input.title,summary:input.summary,tags:input.tags,participants:input.participants};state.loading=true;render();try{const r=await journalBinding.updateEntry(id,version,patch);if(r.status==='conflict'){state.selected=await journalBinding.getEntry(id,{includeRevisions:false});setMessage(`另一個介面已先更新這篇（目前 v${r.conflict?.serverVersion||'?'}），已載入最新版，請確認後再存。`,'error');}else{state.selected=await journalBinding.getEntry(id,{includeRevisions:false});state.searchCorpus=[];await loadActive();setMessage('修改已儲存。','good');}journalShell.setSelectedEntryId(state.selected?.entry?.id||id);}catch(err){setMessage(err?.message||'修改失敗。','error');}finally{state.loading=false;render();}}
+async function selectEntry(id){state.preview=null;state.editing=false;state.composing=false;state.draft=null;state.loading=true;render();try{state.selected=await journalBinding.getEntry(id,{includeRevisions:false});journalShell.setSelectedEntryId(state.selected?.entry?.id||id);}catch(err){setMessage(err?.message||'讀取日誌失敗。','error');}finally{state.loading=false;render();scrollJournalTop();}}
+async function saveEdit(form){const id=form.dataset.id,version=Number(form.dataset.version),fd=new FormData(form),input=formInput(fd),patch={entryDate:input.entryDate,title:input.title,summary:input.summary,tags:input.tags,participants:input.participants};state.loading=true;render();try{const r=await journalBinding.updateEntry(id,version,patch);if(r.status==='conflict'){state.selected=await journalBinding.getEntry(id,{includeRevisions:false});setMessage(`另一個介面已先更新這篇（目前 v${r.conflict?.serverVersion||'?'}），已載入最新版，請確認後再存。`,'error');}else{state.selected=await journalBinding.getEntry(id,{includeRevisions:false});state.searchCorpus=[];state.editing=false;await loadActive();setMessage('修改已儲存。','good');}journalShell.setSelectedEntryId(state.selected?.entry?.id||id);}catch(err){setMessage(err?.message||'修改失敗。','error');}finally{state.loading=false;render();}}
 function startNew(){
-  state.composing=true;state.draft=null;state.selected=null;
+  state.preview=null;state.editing=false;state.composing=true;state.draft=null;state.selected=null;
   journalShell.setSelectedEntryId(null);clearMessage();render();
 }
 function cancelNew(){
   state.composing=false;state.draft=null;clearMessage();render();
 }
 function backToList(){
-  state.selected=null;journalShell.setSelectedEntryId(null);clearMessage();render();
+  state.preview=null;state.editing=false;state.selected=null;journalShell.setSelectedEntryId(null);clearMessage();render();scrollJournalTop();
 }
 async function login(){if(!state.status?.originMatch)return setMessage('預覽版不會連到正式登入。','error');const settings=document.querySelector('#settingsBtn');if(!settings)return setMessage('請從首頁的設定登入。','error');settings.click();requestAnimationFrame(()=>document.querySelector('#cloudEmailLogin')?.focus());}
 
-function mount(){if(document.getElementById('journalFab'))return;const fab=document.createElement('button');fab.id='journalFab';fab.className='journal-fab';fab.type='button';fab.textContent='✎ 日誌';fab.setAttribute('aria-label','開啟旅遊日誌');document.body.appendChild(fab);const overlay=document.createElement('div');overlay.id='journalOverlay';overlay.className='journal-overlay';overlay.hidden=true;document.body.appendChild(overlay);journalShell.registerCommands({open:openJournal,close:closeJournal,openEntry:async id=>{if(!state.open)await openJournal();await selectEntry(id);return true;},openDraft});fab.addEventListener('click',()=>journalShell.open());overlay.addEventListener('click',async ev=>{if(ev.target===overlay)return closeJournal();const t=ev.target.closest('[data-journal-close],[data-journal-login],[data-journal-select],[data-journal-new],[data-journal-cancel-new],[data-journal-back]');if(!t)return;if(t.matches('[data-journal-close]'))return closeJournal();if(t.matches('[data-journal-login]'))return login();if(t.matches('[data-journal-new]'))return startNew();if(t.matches('[data-journal-cancel-new]'))return cancelNew();if(t.matches('[data-journal-back]'))return backToList();if(t.dataset.journalSelect)return selectEntry(t.dataset.journalSelect);});overlay.addEventListener('submit',async ev=>{if(ev.target.id==='journalQuickForm'){ev.preventDefault();await saveQuick(ev.target);}else if(ev.target.id==='journalEditForm'){ev.preventDefault();await saveEdit(ev.target);}});overlay.addEventListener('focusin',ev=>{const t=ev.target.closest?.('[data-journal-live-search]');if(t)primeSearchCorpus().catch(()=>{});});overlay.addEventListener('input',ev=>{const t=ev.target.closest?.('[data-journal-live-search]');if(t)applyLiveSearch(t.value);});document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&state.open)closeJournal();});window.addEventListener('online',()=>flushQueue().catch(()=>{}));readQueue().then(rows=>{state.pending=rows;syncFab();}).catch(()=>{});journalShell.setTab('quick');journalShell.setOpen(false);}
+function mount(){if(document.getElementById('journalFab'))return;const fab=document.createElement('button');fab.id='journalFab';fab.className='journal-fab';fab.type='button';fab.textContent='✎ 日誌';fab.setAttribute('aria-label','開啟旅遊日誌');document.body.appendChild(fab);const overlay=document.createElement('div');overlay.id='journalOverlay';overlay.className='journal-overlay';overlay.hidden=true;document.body.appendChild(overlay);journalShell.registerCommands({open:openJournal,close:closeJournal,openEntry:async id=>{if(!state.open)await openJournal();await selectEntry(id);return true;},openDraft,openPreview});fab.addEventListener('click',()=>journalShell.open());overlay.addEventListener('click',async ev=>{if(ev.target===overlay)return closeJournal();const t=ev.target.closest('[data-journal-close],[data-journal-login],[data-journal-select],[data-journal-new],[data-journal-cancel-new],[data-journal-back],[data-journal-edit],[data-journal-cancel-edit],[data-journal-preview-back]');if(!t)return;if(t.matches('[data-journal-close],[data-journal-preview-back]'))return closeJournal();if(t.matches('[data-journal-login]'))return login();if(t.matches('[data-journal-new]'))return startNew();if(t.matches('[data-journal-cancel-new]'))return cancelNew();if(t.matches('[data-journal-back]'))return backToList();if(t.matches('[data-journal-edit]'))return editSelected();if(t.matches('[data-journal-cancel-edit]'))return cancelEdit();if(t.dataset.journalSelect)return selectEntry(t.dataset.journalSelect);});overlay.addEventListener('submit',async ev=>{if(ev.target.id==='journalQuickForm'){ev.preventDefault();await saveQuick(ev.target);}else if(ev.target.id==='journalEditForm'){ev.preventDefault();await saveEdit(ev.target);}});overlay.addEventListener('focusin',ev=>{const t=ev.target.closest?.('[data-journal-live-search]');if(t)primeSearchCorpus().catch(()=>{});});overlay.addEventListener('input',ev=>{const t=ev.target.closest?.('[data-journal-live-search]');if(t)applyLiveSearch(t.value);});document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&state.open)closeJournal();});window.addEventListener('online',()=>flushQueue().catch(()=>{}));readQueue().then(rows=>{state.pending=rows;syncFab();}).catch(()=>{});journalShell.setTab('quick');journalShell.setOpen(false);}
 
 if(typeof document!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();}
 
