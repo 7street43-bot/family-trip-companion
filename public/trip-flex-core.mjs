@@ -1,4 +1,5 @@
 import {createTrip} from './itinerary-v2-core.mjs';
+import {journalStopLine} from './journal-reader-core.mjs';
 const id=()=>globalThis.crypto?.randomUUID?.()||'flex-'+Date.now()+'-'+Math.random().toString(36).slice(2);
 export const copy=o=>JSON.parse(JSON.stringify(o));
 export const validDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&!Number.isNaN(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;
@@ -53,5 +54,5 @@ export function journalDraft(trip,actual){
  const visited=actual.map(d=>({...d,stops:d.stops.filter(s=>s.status==='done'&&!s.alternative)})).filter(d=>d.stops.length);
  const places=[...new Set(visited.flatMap(d=>d.stops.map(s=>s.title)))];
  if(!places.length)return null;
- return {entryDate:visited[0].date,title:trip.title,places,tripRef:trip.id,tags:['行程日誌'],summary:visited.map(d=>d.date+'\n'+d.stops.map(s=>[s.time,s.title,s.note].filter(Boolean).join('｜')).join('\n')).join('\n\n')};
+ return {entryDate:visited[0].date,title:trip.title,places,tripRef:trip.id,tags:['行程日誌'],summary:visited.map(d=>d.date+'\n'+d.stops.map(s=>journalStopLine({time:s.time,title:s.title,note:s.note,url:s.url})).join('\n')).join('\n\n')};
 }

@@ -7,3 +7,13 @@
 .flex-rename{font-size:13px;color:#537269}.flex-page .it2-lead{font-size:15px}.flex-page .flex-switch{margin:8px 0}.flex-page .flex-sync{margin:3px 0}.flex-page .flex-day{margin-top:9px}.flex-page .flex-day header{align-items:center}.flex-page .flex-day header label{display:flex;align-items:center;gap:5px}.flex-page .flex-day header input{padding:7px;height:38px;font-size:14px}.flex-page .flex-main-fields{grid-template-columns:minmax(80px,.85fr) minmax(0,2.1fr)}.flex-page .flex-stop{gap:5px}.flex-page .flex-actions .it2-btn{min-height:36px}
 
 .flex-page .flex-day header label{white-space:nowrap}.flex-page .flex-day header input{width:145px;flex-shrink:0}
+.flex-overview{border:1px solid #d7e3d9;background:#f9fcf7;padding:12px 14px;border-radius:16px;margin:0 0 10px}
+.flex-overview summary{font-weight:750;color:#355c49;cursor:pointer;padding:4px 0}
+.flex-overview-day{padding:10px 0;border-top:1px solid #dce6da;margin-top:9px}
+.flex-overview-day>strong{font-size:14px}
+.flex-overview-day ul{list-style:none;padding:0;margin:4px 0 0;display:grid;gap:5px}
+.flex-overview-day li{display:grid;grid-template-columns:minmax(55px,92px) minmax(0,1fr);gap:10px;font-size:14px;padding:5px 0;overflow-wrap:anywhere}
+.flex-overview-day li>span{color:#496b57;font-weight:700;font-size:12px}
+.flex-overview-day li small{display:block;color:#667b6d;font-size:12px;margin:2px 0}
+.flex-overview-day .flex-overview-alt{opacity:.78}
+.flex-switch{flex-wrap:wrap}

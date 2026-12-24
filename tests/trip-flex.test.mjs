@@ -39,3 +39,11 @@ test('unsafe URLs and invalid date fail validation, legacy record unaffected',()
  assert.equal(old.flex,undefined);
  assert.equal(splitTrips([old],'2030-06-16').past.length,1);
 });
+test('journal copies only actual visited introductions while plan and skipped inputs remain unchanged',()=>{
+ const plan=parseFlexText('12:00 動物園 https://example.test/park\n14:00 飯店 https://example.test/hotel\n備選：其他 https://example.test/other','2030-06-15');
+ const actual=actualFromPlan(plan);actual[0].stops[0].status='skipped';actual[0].stops[1].status='done';
+ const draft=journalDraft({id:'test',title:'test'},actual);
+ assert.match(draft.summary,/飯店｜介紹：https:\/\/example.test\/hotel/);
+ assert.doesNotMatch(draft.summary,/example.test\/park|example.test\/other/);
+ assert.equal(plan[0].stops[0].status,'pending');
+});

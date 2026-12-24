@@ -1,5 +1,6 @@
 import {newFlex,existingFlex,renderFlex,flexInput,flexAction} from './trip-flex-ui.mjs';
 import {markTripDirty} from './trip-flex-sync.mjs';
+import {journalStopLine,journalIntroUrl,journalEntityIntro} from './journal-reader-core.mjs';
 import {makeSimpleDraft,visitStatus,isVisitDate,stopForStorage} from './mobile-simple-plan.mjs';
 import {
   createTrip,
@@ -635,7 +636,7 @@ function onRootClick(event) {
       visited=trip.stops.filter(realStop);
     }
     const places=visited.map(s=>s.title).filter(Boolean);
-    const summary=trip.date+'\n'+visited.map(s=>[s.plannedTime,s.title,s.note].filter(Boolean).join('｜')).join('\n');
+    const summary=trip.date+'\n'+visited.map(s=>journalStopLine({time:s.plannedTime,title:s.title,note:s.note,url:journalIntroUrl(s.url)||journalEntityIntro(ui.entities.find(e=>e.id===s.entityId)||{})})).join('\n');
     Promise.resolve().then(()=>window.TwinJournalShell.openDraft({
       entryDate:trip.date,title:trip.title,places,tripRef:trip.id,
       tags:['行程日誌'], summary

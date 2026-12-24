@@ -24,3 +24,51 @@
   .journal-panel.has-selection .journal-right{display:block;overflow:auto}
   .journal-back-btn{display:inline-flex;align-items:center}
 }
+
+/* Personal 1.3: journal is a readable memory first, editing remains explicit. */
+.journal-memory{display:grid;gap:14px;min-width:0;color:#22362e}
+.journal-reading-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.journal-reading-toolbar .journal-primary,.journal-reading-toolbar .journal-secondary{flex:none}
+.journal-memory-hero{background:linear-gradient(135deg,#214d47,#37675a);color:#fff;padding:22px 20px;border-radius:22px;box-shadow:0 9px 22px rgba(33,77,71,.14);overflow-wrap:anywhere}
+.journal-memory-kicker{color:#dcf3de;font-size:12px;font-weight:750;letter-spacing:.12em;margin-bottom:12px}
+.journal-memory-hero h3{font-size:clamp(23px,5.2vw,34px);line-height:1.36;margin:0 0 8px;font-weight:800;letter-spacing:.02em}
+.journal-memory-hero p{font-size:14px;line-height:1.5;margin:0;color:#f1f7eb}
+.journal-memory-meta{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.journal-memory-meta span{padding:6px 10px;border:1px solid #97bfab;border-radius:999px;font-size:12px;background:#ffffff15}
+.journal-memory-places,.journal-memory-content{background:#fff;border-radius:18px;border:1px solid #dce4d9;padding:15px}
+.journal-memory-places h4,.journal-content-heading{margin:0 0 10px;font-size:15px;color:#365647}
+.journal-memory-places>div{display:flex;gap:6px;flex-wrap:wrap}
+.journal-memory-places span{display:inline-block;background:#edf4e9;color:#375844;border-radius:999px;padding:6px 10px;font-size:12px;line-height:1.45;overflow-wrap:anywhere}
+.journal-day-head{display:flex;gap:10px;align-items:center;background:#f2f5ee;border-radius:12px;padding:10px 12px;margin:8px 0 12px}
+.journal-day-head span{color:#2f6c50;font-size:11px;letter-spacing:.09em;font-weight:800;white-space:nowrap}
+.journal-day-head h4{margin:0;font-size:14px}
+.journal-memory-lines{display:grid;gap:10px;margin-bottom:15px;min-width:0}
+.journal-memory-stop{position:relative;display:grid;grid-template-columns:14px minmax(0,1fr);gap:10px;padding:3px 5px 12px 9px}
+.journal-memory-stop:before{content:"";position:absolute;left:15px;top:20px;bottom:-12px;border-left:1.5px solid #c8dac9}
+.journal-memory-stop:last-child:before{display:none}
+.journal-timeline-dot{width:10px;height:10px;border-radius:100%;background:#4d8064;align-self:start;margin-top:5px;outline:3px solid #e7f0e3;z-index:1}
+.journal-memory-stop strong{display:block;font-size:16px;line-height:1.5;overflow-wrap:anywhere}
+.journal-memory-stop small{display:block;color:#537160;font-size:12px;line-height:1.4;margin-bottom:2px;font-weight:700}
+.journal-memory-stop p{margin:4px 0 0;font-size:13px;color:#5c6c64;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.journal-memory-note{padding:10px 12px;font-size:14px;line-height:1.76;white-space:pre-wrap;overflow-wrap:anywhere;background:#faf8f2;border-radius:12px;color:#34453c}
+.journal-preview-notice,.journal-preview-photo{margin:0;padding:11px 13px;border-radius:12px;background:#fff6dc;color:#5b491b;font-size:13px;line-height:1.5}
+.journal-preview-photo{background:#eef4eb;color:#486353}
+.journal-reading-media{margin:0;border:1px solid #dce4d9;background:#fff;padding:13px;border-radius:18px}
+.journal-reading-media .journal-media-empty{padding:6px 0 2px;font-size:13px;text-align:left}
+.journal-reading-media .journal-media-head{margin-bottom:4px}
+.journal-reading-media .journal-media-head h4{color:#365647;font-size:15px}
+.journal-panel.has-preview .journal-left{display:none}
+.journal-panel.has-preview .journal-body{grid-template-columns:minmax(0,1fr)}
+.journal-panel.has-preview .journal-right{display:block;width:min(100%,780px);margin:0 auto}
+.journal-item{border-color:#dce4d9;box-shadow:0 2px 8px rgba(33,77,71,.04)}
+.journal-item.active{outline-color:#478167}
+@media(max-width:520px){.journal-memory-hero{padding:19px 16px}.journal-memory-places,.journal-memory-content{padding:13px}.journal-memory-stop{padding-left:6px}.journal-memory-stop:before{left:12px}.journal-memory{gap:12px}}
+.journal-memory-places summary{color:#365647;font-size:14px;font-weight:750;padding:2px 0;cursor:pointer}
+.journal-memory-places[open] summary{margin-bottom:10px}
+.journal-item-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px}
+.journal-item-date{color:#607464;font-size:12px;line-height:1.4;overflow-wrap:anywhere}
+.journal-item-duration{font-size:11px;color:#355c49;background:#edf4e9;padding:4px 7px;border-radius:8px;white-space:nowrap}
+.journal-item-chevron{font-size:24px;color:#5f8a6c;line-height:1}
+.journal-intro-link{color:#245b48;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
+.journal-intro-link span{font-size:12px;margin-left:3px;color:#507760;text-decoration:none;display:inline-block}
+.journal-intro-link:focus-visible{outline:2px solid #39785a;border-radius:4px;outline-offset:3px}

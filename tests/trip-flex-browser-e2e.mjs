@@ -67,11 +67,11 @@ try{
  assert.match(await m.locator('#simpleJournalPlaces').inputValue(),/臨時景點/);
  await m.screenshot({path:'/tmp/family-flex-journal.png',fullPage:false});
  await m.getByRole('button',{name:'儲存日誌',exact:true}).click();
- await m.locator('#journalEditForm').waitFor();
+ await m.locator('#journalReadView').waitFor();
  assert.equal(journals.size,1);
  const j=[...journals.values()][0];assert.equal(j.trip_ref,id);assert.match(j.summary,/兩天下雨/);assert.ok(j.tags.includes('@place:臨時景點'));
  await m.locator('[data-journal-close]').click();
- await m.getByRole('button',{name:'轉成旅遊日誌'}).click();await m.locator('#journalEditForm').waitFor();assert.equal(journals.size,1);
+ await m.getByRole('button',{name:'轉成旅遊日誌'}).click();await m.locator('#journalReadView').waitFor();assert.equal(journals.size,1);
  await m.locator('[data-journal-close]').click();
  await m.reload();
  await m.getByRole('button',{name:'行程',exact:true}).click();
