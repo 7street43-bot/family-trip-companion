@@ -1,0 +1,57 @@
+import {createTrip} from './itinerary-v2-core.mjs';
+const id=()=>globalThis.crypto?.randomUUID?.()||'flex-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+export const copy=o=>JSON.parse(JSON.stringify(o));
+export const validDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&!Number.isNaN(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;
+export function plusDay(s,n=1){if(!validDate(s))throw Error('請選正確日期');const d=new Date(s+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}
+export function safeLink(s){try{const u=new URL(s);return ['http:','https:'].includes(u.protocol)?u.href:'';}catch{return '';}}
+export function makeStop(title='',opts={}){return {id:id(),title:String(title),time:'',note:'',url:'',alternative:false,status:'pending',...opts};}
+export function makeDay(date,stops=[]){return {id:id(),date,stops};}
+function parseStop(line,alternative=false){
+ let raw=line.trim().replace(/^[-•・\u2022]\s*/,'');if(!raw)return null;
+ const links=[...raw.matchAll(/https?:\/\/[^\s<>"，。；、）]+/g)].map(m=>m[0].replace(/[),，。；]+$/,''));
+ raw=raw.replace(/https?:\/\/[^\s<>"，。；、）]+/g,'').trim().replace(/[：:]$/,'');
+ if(!raw&&links.length)return makeStop('',{url:links[0],alternative,note:links.slice(1).join('\n')});
+ let time='';const m=raw.match(/^(最晚\s*)?(\d{1,2}:\d{2}|[0-2]\d[0-5]\d|早餐後|午餐後|晚餐後|上午|下午|晚餐|午餐|早餐)\s*(?:[：:、]\s*|\s+|(?=[\u3400-\u9fff]))/);
+ if(m){let t=m[2];if(/^\d{4}$/.test(t))t=t.slice(0,2)+':'+t.slice(2);if(/^\d{1,2}:\d{2}$/.test(t)){const [h,n]=t.split(':').map(Number);if(h>23||n>59)t='';}if(t){time=(m[1]||'')+t;raw=raw.slice(m[0].length);}}
+ let note='';const notes=raw.match(/[（(]([^()（）]+)[）)]/g)||[];if(notes.length){note=notes.join(' ');raw=raw.replace(/[（(]([^()（）]+)[）)]/g,'').trim();}
+ return makeStop(raw.trim().replace(/[：:]$/,'')||'未命名地點',{time,note:[note,...links.slice(1)].filter(Boolean).join('\n'),url:links[0]||'',alternative});
+}
+export function parseFlexText(text,startDate){
+ if(!validDate(startDate))throw Error('請選正確日期');
+ const days=[makeDay(startDate)];let day=days[0],alt=false;
+ for(const l of String(text||'').split(/\r?\n/)){
+  const line=l.trim();if(!line)continue;
+  const heading=line.match(/^(?:第([一二三四五六七八九十\d]+)[日天]|day\s*(\d+)|D(\d+)|第(\d+)天)\s*[：:]?\s*(.*)$/i);
+  if(heading){const cn={一:1,二:2,三:3,四:4,五:5,六:6,七:7,八:8,九:9,十:10};const n=cn[heading[1]]||Number(heading[1]||heading[2]||heading[3]||heading[4]);if(n>=1&&n<=30){while(days.length<n)days.push(makeDay(plusDay(startDate,days.length)));day=days[n-1];alt=false;if(heading[5]){const s=parseStop(heading[5]);if(s)day.stops.push(s);}continue;}}
+  if(/^(備選|備案|額外安排|可額外安排|然後，?以下是行程可額外安排)/.test(line)){alt=true;const tail=line.split(/[：:]/).slice(1).join(':');if(!tail)continue;const s=parseStop(tail,true);if(s)day.stops.push(s);continue;}
+  if(/^晚餐後\s*[：:]\s*[1１][、.]/.test(line)){for(const part of line.replace(/^晚餐後\s*[：:]/,'').split(/[1-9１-９][、.]/).filter(Boolean)){const s=parseStop(part,true);if(s){s.time='晚餐後';day.stops.push(s);}}continue;}
+  const pieces=line.split(/\s*(?:--?>|==>|→|➜|⇒)\s*/);
+  for(const part of pieces){
+   const deadline=part.match(/^(?:午後|下午)?最晚(?:玩到)?\s*(\d{4}|\d{1,2}:\d{2})\s*(?:要)?(返程|出發)[。；]\s*(\d{4}|\d{1,2}:\d{2})前(.*)$/);
+   if(deadline){const fmt=t=>t.length===4&&!t.includes(':')?t.slice(0,2)+':'+t.slice(2):t;day.stops.push(makeStop(deadline[2],{time:'最晚 '+fmt(deadline[1]),alternative:alt}),makeStop(deadline[4],{time:fmt(deadline[3])+' 前',alternative:alt}));continue;}
+   const or=part.match(/^(.*?)(?:\s+)或\s*(.+)$/);if(or&&/^(午餐|晚餐|早餐)[：:]/.test(part)){const main=parseStop(or[1],alt),backup=parseStop(or[2],true);if(main)day.stops.push(main);if(backup){backup.time=main?.time||'午餐';day.stops.push(backup);}continue;}
+   const s=parseStop(part,alt);if(!s)continue;
+   if(!s.title&&s.url){day.stops.push({...s,title:'待填地點名稱'});}
+   else day.stops.push(s);
+  }
+ }
+ return days;
+}
+export function validateDays(days){return Array.isArray(days)&&days.length>0&&days.every(d=>validDate(d.date)&&Array.isArray(d.stops)&&d.stops.every(s=>s.title.trim()&&(!s.url||safeLink(s.url))))&&new Set(days.map(d=>d.date)).size===days.length&&days.some(d=>d.stops.length);}
+export function projectFlex(trip,planDays,actualDays=null){
+ const days=copy(planDays).sort((a,b)=>a.date.localeCompare(b.date));const actual=actualDays?copy(actualDays).sort((a,b)=>a.date.localeCompare(b.date)):null;
+ const chosen=actual||days;
+ const stops=chosen.flatMap(d=>d.stops.filter(s=>!s.alternative&&s.status!=='skipped').map(s=>({id:s.id,kind:'custom',title:s.title,plannedTime:s.time,note:s.note,dayDone:s.status==='done',done:s.status==='done',flexDate:d.date})));
+ const base=createTrip({...trip,date:chosen[0]?.date||trip.date,stops});
+ // Existing home reads the first/next stop projection; the rich plan remains the source.
+ base.stops=base.stops.map((s,i)=>({...s,done:stops[i]?.done,flexDate:stops[i]?.flexDate}));
+ return {...base,flex:{version:1,planDays:days,actualDays:actual},endDate:chosen.at(-1)?.date||base.date,status:'planned'};
+}
+export function actualFromPlan(plan){return copy(plan).map(d=>({...d,stops:d.stops.map(s=>({...s,status:'pending'}))}));}
+export function completePlan(actual){return copy(actual).map(d=>({...d,stops:d.stops.map(s=>s.alternative||s.status==='skipped'?s:s.status==='pending'?{...s,status:'done'}:s)}));}
+export function journalDraft(trip,actual){
+ const visited=actual.map(d=>({...d,stops:d.stops.filter(s=>s.status==='done'&&!s.alternative)})).filter(d=>d.stops.length);
+ const places=[...new Set(visited.flatMap(d=>d.stops.map(s=>s.title)))];
+ if(!places.length)return null;
+ return {entryDate:visited[0].date,title:trip.title,places,tripRef:trip.id,tags:['行程日誌'],summary:visited.map(d=>d.date+'\n'+d.stops.map(s=>[s.time,s.title,s.note].filter(Boolean).join('｜')).join('\n')).join('\n\n')};
+}

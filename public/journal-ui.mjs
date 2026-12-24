@@ -77,9 +77,9 @@ function quickForm(){
   const d=state.draft||normalizeTripDraft({});
   return `<form id="journalQuickForm" class="journal-quick simple-journal">
     <h3>記一篇日誌</h3>
-    <p>${esc(d.entryDate||todayLocal())}${d.places.length?' · '+esc(d.places.join('、')):''}</p>
+    <p>${esc(d.entryDate||todayLocal())}${d.tripRef?' · 已帶入行程，可直接修改':d.places.length?' · '+esc(d.places.join('、')):''}</p>
     <input name="tripRef" type="hidden" value="${esc(d.tripRef||'')}">
-    <input name="places" type="hidden" value="${esc(d.places.join(', '))}">
+    ${d.tripRef?'<div class="journal-field"><label for="simpleJournalPlaces">實際去過地點（可增刪，以逗號分隔）</label><input id="simpleJournalPlaces" name="places" value="'+esc(d.places.join(', '))+'"></div>':'<input name="places" type="hidden" value="'+esc(d.places.join(', '))+'">'}
     <input name="tags" type="hidden" value="${esc(d.tags.join(', '))}">
     <input name="participants" type="hidden" value="${esc(d.participants.join(', '))}">
     <div class="journal-field"><label for="simpleJournalSummary">今天最想記下什麼？</label><textarea id="simpleJournalSummary" name="summary" rows="3" maxlength="12000" placeholder="一句話就好…" required>${esc(d.summary)}</textarea></div>
@@ -129,7 +129,7 @@ function editorHtml(){
   const places=extractPlaces(e),tags=visibleTags(e.tags);
   return `<form id="journalEditForm" class="journal-editor" data-id="${esc(e.id)}" data-version="${Number(e.version)||1}">
     <div class="journal-editor-head"><button class="journal-back-btn" type="button" data-journal-back>返回日誌</button><h3>編輯日誌</h3></div>
-    <input name="places" type="hidden" value="${esc(places.join(', '))}">
+    <div class="journal-field"><label>實際去過地點（可增刪，以逗號分隔）<input name="places" value="${esc(places.join(', '))}"></label></div>
     <input name="tags" type="hidden" value="${esc(tags.join(', '))}">
     <input name="participants" type="hidden" value="${esc((e.participants||[]).join(', '))}">
     <div class="journal-fields">
@@ -173,6 +173,16 @@ async function openJournal(){
   return true;
 }
 async function openDraft(input={}){
+  if(input.tripRef){
+    const st=await refreshStatus();
+    if(st?.authenticated&&st?.originMatch&&navigator.onLine){
+      try{
+        const existing=await journalBinding.listEntries({tripRef:input.tripRef,includeArchived:false,limit:2});
+        if(existing.length===1){if(!state.open)await openJournal();await selectEntry(existing[0].id);setMessage('這趟已有日誌，可直接補充或修改。','good');return true;}
+        if(existing.length>1){if(!state.open)await openJournal();setMessage('這趟已有多篇日誌，請從列表選擇修改。','good');return true;}
+      }catch{}
+    }
+  }
   state.draft=normalizeTripDraft(input);
   state.composing=true;
   state.selected=null;
@@ -194,7 +204,7 @@ async function saveQuick(form){
   const warning=text=>{const node=form.querySelector('[data-simple-journal-status]');if(node)node.textContent=text;};
   if(hasPhoto){const checked=validatePhotoFile(file);if(!checked.ok)return warning(checked.reason);if(!navigator.onLine)return warning('現在離線。可保留這頁等網路，或移除照片先存文字。');}
   const previousDraft=state.draft;
-  state.draft=normalizeTripDraft({...previousDraft,entryDate:input.entryDate,title:input.title,summary:input.summary,tripRef:input.tripRef});
+  state.draft=normalizeTripDraft({...previousDraft,entryDate:input.entryDate,title:input.title,summary:input.summary,places:splitCsv(fd.get('places')),tripRef:input.tripRef});
   savingQuick=true;
   const payloadKey=JSON.stringify(input), pending=pendingQuickMutations.get(form);
   const mutationId=pending?.payloadKey===payloadKey?pending.mutationId:uuid();

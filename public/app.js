@@ -365,7 +365,7 @@
   }
 
   function getUpcomingTrip() {
-    return state.itineraries.filter(t=>!t.date||t.date>=todayISO()).sort((a,b)=>{
+    return state.itineraries.filter(t=>!t.date||(t.endDate||t.date)>=todayISO()).sort((a,b)=>{
       if(!a.date&&!b.date)return String(b.updatedAt||'').localeCompare(String(a.updatedAt||''));
       if(!a.date)return 1;if(!b.date)return -1;
       return String(a.date).localeCompare(String(b.date))||String(b.updatedAt||'').localeCompare(String(a.updatedAt||''));
@@ -420,7 +420,7 @@
   }
 
   function renderHome() {
-    const trip=getUpcomingTrip(), today=trip?.date===todayISO(), next=trip?.stops?.find(s=>!s.dayDone&&!s.done);
+    const trip=getUpcomingTrip(), today=trip?.date<=todayISO()&&(trip?.endDate||trip?.date)>=todayISO(), next=trip?.stops?.find(s=>!s.dayDone&&!s.done&&(!s.flexDate||s.flexDate>=todayISO()));
     const modern=trip?.model==='itinerary-v2' || String(trip?.id||'').startsWith('tripv2-');
     const openAttr=trip?(modern?`data-simple-open="${esc(trip.id)}" data-simple-day="${today?'1':'0'}"`:today?`data-trip-companion="${esc(trip.id)}"`:`data-open-trip="${esc(trip.id)}"`):'';
     const format=trip?.date?fmtDate(trip.date):'日期待定';

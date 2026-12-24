@@ -1,7 +1,7 @@
 {
-  "version": "4.5.0-personal-v1.1",
-  "cache": "twin-trip-personal-v1.1",
-  "builtAt": "2026-12-05",
+  "version": "4.5.0-personal-v1.2",
+  "cache": "twin-trip-personal-v1.2",
+  "builtAt": "2026-12-24",
   "channel": "PERSONAL",
-  "previewFeature": "personal-v1"
+  "previewFeature": "flex-itinerary-journal"
 }
