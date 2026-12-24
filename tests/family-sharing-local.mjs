@@ -1,3 +1,5 @@
+import {createTrip} from '../public/itinerary-v2-core.mjs';
+import {parseFlexText,actualFromPlan,projectFlex} from '../public/trip-flex-core.mjs';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
@@ -129,6 +131,19 @@ try{
  await a.cloud.syncNow();
  await a.cloud.syncNow();
  assert.equal((await a.local.get('itineraries','between-pull-and-push'))?.title,'另一裝置在中間寫入','the client must not skip an unseen remote row when its own push receives a newer sequence');
+ const desktop=device(owner), phone=device(owner);
+ await desktop.cloud.syncNow();await phone.cloud.syncNow();
+ const plan=parseFlexText('Day 1\n14:30 動物園\nDay 2\n上午 遊樂園','2030-06-15');
+ const trip=projectFlex(createTrip({title:'雙日測試',date:'2030-06-15'}),plan);
+ await desktop.local.put('itineraries',trip);await desktop.cloud.syncNow();await phone.cloud.syncNow();
+ assert.deepEqual(JSON.parse(JSON.stringify((await phone.local.get('itineraries',trip.id)).flex)),trip.flex);
+ const actual=actualFromPlan(plan);actual[0].stops[0].status='skipped';actual[1].stops[0].status='done';
+ const edited=projectFlex(trip,plan,actual);await phone.local.put('itineraries',edited);await phone.cloud.syncNow();await desktop.cloud.syncNow();
+ const mirrored=await desktop.local.get('itineraries',trip.id);
+ assert.deepEqual(JSON.parse(JSON.stringify(mirrored.flex.planDays)),plan);
+ assert.equal(mirrored.flex.actualDays[0].stops[0].status,'skipped');
+ assert.equal(mirrored.flex.actualDays[1].stops[0].status,'done');
+ console.log('PASS same Email owner device pair with full flex plan and actual snapshot stored separately.');
  console.log('PASS two isolated actual browser sync client instances + fresh device simulation against local PostgreSQL (session/API transport harness; no hosted auth).');
  console.log('PASS local PostgreSQL: idempotent bootstrap, invite, membership isolation, reads both ways, version conflict, fresh sign-in read, and removal.');
 }finally{await db.close();}

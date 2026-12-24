@@ -1,3 +1,5 @@
+import {newFlex,existingFlex,renderFlex,flexInput,flexAction} from './trip-flex-ui.mjs';
+import {markTripDirty} from './trip-flex-sync.mjs';
 import {makeSimpleDraft,visitStatus,isVisitDate,stopForStorage} from './mobile-simple-plan.mjs';
 import {
   createTrip,
@@ -25,6 +27,7 @@ const nav = document.getElementById('bottomNav');
 
 const ui = {
   screen: 'list',
+  flex: null,
   simple: null,
   legacy: [],
   navigation: 0,
@@ -114,7 +117,7 @@ function pageHead(title, subtitle, action = '') {
 
 function tripCard(trip) {
   return `<div class="it2-list-card"><button class="it2-trip-card" data-it2-open="${esc(trip.id)}">
-    <div class="it2-trip-card-main"><strong>${esc(trip.title)}</strong><span>${esc(formatDateLabel(trip.date))}</span></div>
+    <div class="it2-trip-card-main"><strong>${esc(trip.title)}</strong><span>${esc(formatDateLabel(trip.date))}${trip.endDate&&trip.endDate!==trip.date?' ～ '+esc(formatDateLabel(trip.endDate)):''}</span></div>
     <div class="it2-trip-card-meta"><span>${trip.stops?.length || 0} 個地點</span><span>›</span></div>
   </button><button class="it2-btn it2-btn-primary" data-it2-day-open="${esc(trip.id)}">出遊模式</button></div>`;
 }
@@ -122,7 +125,7 @@ function tripCard(trip) {
 function renderList() {
   const { upcoming, past } = splitTrips(ui.trips);
   return `<section class="it2-page" data-it2-screen="list">
-    ${pageHead('我的行程', '選一個想去的地方，就可以排半天或一天。', '<button class="it2-btn it2-btn-primary" data-it2-new>＋ 建立新行程</button>')}
+    ${pageHead('我的行程', '從收藏排半天、一天，或貼入自己的多日旅行。', '<button class="it2-btn it2-btn-primary" data-it2-new>＋ 建立新行程</button><button class="it2-btn" data-flex-new>貼上／多日行程</button>')}
     ${upcoming.length ? `<section class="it2-section"><div class="it2-section-title"><h2>即將出發</h2><span>${upcoming.length} 趟</span></div><div class="it2-trip-list">${upcoming.map(tripCard).join('')}</div></section>` : `
       <div class="it2-empty"><div class="it2-empty-icon">🗓</div><h2>還沒有下一趟行程</h2><p>從收藏選，或搜尋還沒存過的地方。</p><button class="it2-btn it2-btn-primary it2-btn-large" data-it2-new>建立第一個行程</button></div>`}
     ${past.length ? `<section class="it2-section"><div class="it2-section-title"><h2>過去行程</h2><span>${past.length} 趟</span></div><div class="it2-trip-list">${past.map(tripCard).join('')}</div></section>` : ''}
@@ -308,7 +311,7 @@ async function toggleDayStop(id,button) {
     const fresh=await TwinDB.get('itineraries',tripId);
     if(!isV2Trip(fresh)||!fresh.stops.some(s=>s.id===id))throw new Error('missing stop');
     const updated={...fresh,updatedAt:new Date().toISOString(),stops:fresh.stops.map(s=>s.id===id?{...s,dayDone:!s.dayDone}:s)};
-    await TwinDB.put('itineraries',updated);
+    await TwinDB.put('itineraries',updated);markTripDirty();
     if(ui.screen==='day'&&ui.draft?.id===tripId&&root.contains(button)){ui.draft=updated;render();}
   } catch {if(root.contains(button)){button.disabled=false;button.insertAdjacentHTML('afterend','<span role="alert">無法儲存進度，請再試一次。</span>');}}
   finally {ui.busy=false;}
@@ -317,7 +320,7 @@ async function toggleDayStop(id,button) {
 function render() {
   if (!root) return;
   setNavActive();
-  root.innerHTML = ui.screen === 'simple' ? renderSimplePick() : ui.screen === 'create' ? renderCreate() : ui.screen === 'pick' ? renderPick() : ui.screen === 'arrange' ? renderArrange() : ui.screen === 'day' ? renderDay() : renderList();
+  root.innerHTML = ui.screen === 'flex' ? renderFlex(ui.flex) : ui.screen === 'simple' ? renderSimplePick() : ui.screen === 'create' ? renderCreate() : ui.screen === 'pick' ? renderPick() : ui.screen === 'arrange' ? renderArrange() : ui.screen === 'day' ? renderDay() : renderList();
   ui.mounted = true;
 }
 
@@ -328,6 +331,7 @@ async function openList() {
     await loadData();
     if(navigation!==ui.navigation)return;
     ui.screen = 'list';
+    ui.flex = null;
     ui.draft = null;
     ui.simple = null;
     resetCandidateState();
@@ -344,6 +348,7 @@ async function openTrip(id,{day=false}={}) {
   if(navigation!==ui.navigation)return;
   const trip = ui.trips.find(t => t.id === id);
   if (!trip) return openList();
+  if(trip.flex?.version===1){ui.flex=existingFlex(trip,{day});ui.screen='flex';render();window.scrollTo({top:0,behavior:'instant'});return;}
   ui.draft = createTrip({ ...trip, createdAt: trip.createdAt });
   ui.simple = {anchor:null,details:'',isNew:false};
   resetCandidateState();
@@ -364,7 +369,7 @@ function renderSimplePick(){
   const saved=ui.entities.filter(e=>e.placeMatchStatus!=='collection'&&(!normalized || [e.name,e.address,e.county,e.district].filter(Boolean).join(' ').toLocaleLowerCase().includes(normalized)));
   const row=c=>`<button type="button" class="it2-place-row" data-simple-candidate="${esc(c.key)}"><span class="it2-place-icon">${TYPE_ICON[c.entityType]||'📍'}</span><span class="it2-place-copy"><strong>${esc(c.title)}</strong><small>${esc(c.address||'位置未確認')}</small></span></button>`;
   return `<section class="it2-page it2-flow" data-it2-screen="simple">
-    <button class="it2-back" data-it2-back-list>我的行程</button><h1>想去哪裡？</h1><p class="it2-lead">選一個景點、飯店或餐廳，就可以開始排。</p>
+    <button class="it2-back" data-it2-back-list>我的行程</button><h1>想去哪裡？</h1><p class="it2-lead">選一個景點、飯店或餐廳，就可以開始排。</p><button class="it2-btn" data-flex-new>貼上／多日行程</button>
     <form id="simpleTripSearch" class="simple-inline"><label class="simple-sr" for="simpleAnchorQuery">地點名稱</label><input id="simpleAnchorQuery" name="query" type="search" value="${esc(f.query)}" placeholder="例如：木柵動物園" maxlength="100"><button class="btn primary" type="submit" ${f.loading?'disabled':''}>${f.loading?'搜尋中':'搜尋'}</button></form>
     ${f.searched?`<div class="it2-section-title"><h2>外部搜尋</h2><span>Google Maps</span></div><div class="it2-place-list">${f.external.length?f.external.map(row).join(''):`<p role="status">${esc(f.error||'沒有找到外部地點，可以改用收藏或地點名稱。')}</p>`}</div>`:''}
     ${f.query?`<button class="it2-btn" data-simple-use-name>先用「${esc(f.query)}」排</button>`:''}
@@ -535,7 +540,7 @@ async function saveDraft() {
   try {
     const checked=ui.draft;
     const saved = createTrip({ ...checked, stops:checked.stops.map(stopForStorage), status: 'planned', createdAt: checked.createdAt });
-    await TwinDB.put('itineraries', saved);
+    await TwinDB.put('itineraries', saved);markTripDirty();
     if(navToken===ui.navigation&&root.querySelector('[data-it2-screen="arrange"]'))await openTrip(saved.id,{day:true});
   } catch {
     const status=root.querySelector('.simple-trip-error');
@@ -548,6 +553,14 @@ async function saveDraft() {
 function onRootClick(event) {
   const button = event.target.closest('button');
   if (!button || !root?.contains(button)) return;
+  if(button.matches('[data-flex-new]')){ui.flex=newFlex();ui.screen='flex';render();window.scrollTo({top:0,behavior:'instant'});return;}
+  if(ui.screen==='flex'&&button.matches('[data-flex-action]')){
+    if(ui.busy)return;ui.busy=true;
+    const enabled=[...root.querySelectorAll('button[data-flex-action]:not(:disabled)')];
+    enabled.forEach(b=>b.disabled=true);
+    void flexAction(ui.flex,button,{render,back:openList}).finally(()=>{ui.busy=false;enabled.forEach(b=>{if(b.isConnected)b.disabled=false;});});
+    return;
+  }
   if (button.matches('[data-it2-new]')) return void startSimple();
   if (button.matches('[data-simple-candidate]')) {
     const key=button.dataset.simpleCandidate;
@@ -616,10 +629,16 @@ function onRootClick(event) {
   if (button.matches('[data-it2-day-edit]')) return void openTrip(ui.draft.id);
   if (button.matches('[data-it2-day-journal]')) {
     const trip=ui.draft;if(!trip)return;
-    const places=trip.stops.filter(s=>s.dayDone&&realStop(s)).map(s=>s.title).filter(Boolean);
+    let visited=trip.stops.filter(s=>s.dayDone&&realStop(s));
+    if(!visited.length){
+      if(!window.confirm('還沒有勾選完成地點。如果確實依計畫出遊，可帶入原計畫作為可編輯日誌。是否帶入？'))return;
+      visited=trip.stops.filter(realStop);
+    }
+    const places=visited.map(s=>s.title).filter(Boolean);
+    const summary=trip.date+'\n'+visited.map(s=>[s.plannedTime,s.title,s.note].filter(Boolean).join('｜')).join('\n');
     Promise.resolve().then(()=>window.TwinJournalShell.openDraft({
       entryDate:trip.date,title:trip.title,places,tripRef:trip.id,
-      tags:['行程日誌'], summary:''
+      tags:['行程日誌'], summary
     })).catch(()=>{if(root.contains(button))button.insertAdjacentHTML('afterend','<small role="alert">日誌尚未就緒，請再試一次。</small>');});
     return;
   }
@@ -627,6 +646,7 @@ function onRootClick(event) {
 }
 
 function onRootInput(event) {
+  if(ui.screen==='flex'&&ui.flex){flexInput(ui.flex,event);return;}
   if(ui.screen==='arrange'&&ui.draft){
     if(event.target?.matches('[data-simple-date]')&&event.target.value)ui.draft.date=event.target.value;
     if(event.target?.matches('[data-simple-depart]')&&event.target.value)ui.draft.departureTime=event.target.value;
@@ -652,6 +672,10 @@ function onRootInput(event) {
 
 function interceptTripNavigation(event) {
   const trigger = event.target.closest('[data-view="trips"], [data-view-jump="trips"]');
+  if(ui.screen==='flex'&&ui.flex?.dirty&&event.target.closest('#bottomNav [data-view],#bottomNav [data-journal-nav]')) {
+    if(!window.confirm('尚有未儲存調整，確定離開？')){event.preventDefault();event.stopImmediatePropagation();return;}
+    ui.flex.dirty=false;
+  }
   if (!trigger) {if(event.target.closest('[data-view], [data-view-jump], [data-open-trip], [data-trip-companion]'))ui.navigation++;return;}
   event.preventDefault();
   event.stopPropagation();
@@ -659,6 +683,10 @@ function interceptTripNavigation(event) {
   void openList();
 }
 
+window.addEventListener('trip-cloud-synced',()=>{
+ if(ui.screen!=='list'||!root?.querySelector('[data-it2-screen="list"]'))return;
+ const navToken=ui.navigation;void loadData().then(()=>{if(navToken===ui.navigation&&ui.screen==='list'&&root.querySelector('[data-it2-screen="list"]'))render();}).catch(()=>{});
+});
 document.addEventListener('click', interceptTripNavigation, true);
 root?.addEventListener('click', onRootClick, true);
 root?.addEventListener('input', onRootInput, true);

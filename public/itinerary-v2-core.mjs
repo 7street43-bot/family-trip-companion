@@ -215,8 +215,8 @@ export function isV2Trip(trip) {
 export function splitTrips(trips = [], today = localDateISO()) {
   const rows = trips.filter(isV2Trip).sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   return {
-    upcoming: rows.filter(t => !t.date || t.date >= today),
-    past: rows.filter(t => t.date && t.date < today).reverse()
+    upcoming: rows.filter(t => !t.date || (t.endDate||t.date) >= today),
+    past: rows.filter(t => t.date && (t.endDate||t.date) < today).reverse()
   };
 }
 
