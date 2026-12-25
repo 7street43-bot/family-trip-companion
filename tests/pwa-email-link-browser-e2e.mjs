@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const base=process.env.FLEX_QA_BASE||'http://127.0.0.1:8765';
 const localChromium=process.env.CHROMIUM_MODULE?(await import(process.env.CHROMIUM_MODULE)).default:null;
-const browser=await chromium.launch({executablePath:localChromium?await localChromium.executablePath():undefined,args:localChromium?localChromium.args.filter(a=>a!=='--single-process'):['--no-sandbox']});
+const browser=await chromium.launch({executablePath:localChromium?await localChromium.executablePath():process.env.CHROMIUM_PATH||undefined,args:localChromium?localChromium.args.filter(a=>a!=='--single-process'):['--no-sandbox']});
 const fixtureEmail='fixture@example.test',fixtureUser='fixture-user', errors=[];
+let fixturePassword=null;const testPassword='synthetic-test-password-2027!';
 const loginLink=(token='good'.repeat(16),type='magiclink',host='https://fixture.supabase.co',redirect=base+'/')=>host+'/auth/v1/verify?'+new URLSearchParams({token,type,redirect_to:redirect});
 const sdk=`
 export function createClient(url,key,options){
@@ -15,6 +16,17 @@ export function createClient(url,key,options){
  return {
   auth:{
    getSession:async()=>ok({session:persisted()}),
+   getUser:async()=>ok({user:persisted()?.user||null}),
+   updateUser:async({password})=>{
+    if(!persisted()||!options.auth.persistSession)throw new Error('unauthenticated update');
+    if(sessionStorage.getItem('fixture-reauth')==='1')return {error:{code:'reauthentication_needed',message:'reauthenticate'}};
+    await window.fixtureSetPassword(password);increment('passwordSet');return ok({user});
+   },
+   signInWithPassword:async({email,password})=>{
+    if(email!==user.email||!(await window.fixtureCheckPassword(password)))return {error:{code:'invalid_credentials',message:'Invalid login credentials'}};
+    const session={user,access_token:'fixture-access',refresh_token:'fixture-refresh'};
+    localStorage.setItem('fixture-auth-session',JSON.stringify(session));increment('passwordSignIn');return ok({session,user});
+   },
    signInWithOtp:async({email,options:opts})=>{
     increment('send');
     if(email!==user.email||!opts.emailRedirectTo.startsWith(location.origin+'/')||!options.auth.persistSession)throw new Error('unexpected fixture call');
@@ -52,6 +64,8 @@ async function device({phone=false,rate=false,existing=false,wrongOrigin=false}=
  await context.route('**/api/cloud-config',r=>r.fulfill({json:{configured:true,url:'https://fixture.supabase.co',publishableKey:'fixture',siteOrigin:wrongOrigin?'https://other.example.test':base}}));
  await context.route('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm',r=>r.fulfill({contentType:'application/javascript',headers:{'access-control-allow-origin':'*'},body:sdk}));
  const page=await context.newPage();page.on('pageerror',e=>errors.push(String(e)));
+ await page.exposeFunction('fixtureSetPassword',p=>{fixturePassword=p;return true;});
+ await page.exposeFunction('fixtureCheckPassword',p=>fixturePassword!==null&&p===fixturePassword);
  await page.addInitScript(({rate,existing,email,id})=>{
   if(rate)sessionStorage.setItem('fixture-rate-limit','1');
   if(existing&&!sessionStorage.getItem('fixture-init-done')){localStorage.setItem('fixture-auth-session',JSON.stringify({user:{id,email}}));sessionStorage.setItem('fixture-init-done','1');}
@@ -69,6 +83,7 @@ try{
  const app=await device({phone:true,rate:true}),p=app.page;
  await p.locator('#cloudSyncStatus').getByText(/尚未登入/).waitFor();
  await p.locator('#cloudEmailLogin').fill(fixtureEmail);
+ await p.locator('[data-email-fallback] summary').click();
  await p.getByRole('button',{name:'寄送 Email 登入信'}).click();
  await p.locator('[data-email-login-status]').getByText(/再等 23 秒/).waitFor();
  assert.equal(await p.locator('[data-cloud-login]').isDisabled(),true);
@@ -106,6 +121,7 @@ try{
  const second=await device();
  await second.page.locator('#cloudSyncStatus').getByText(/尚未登入/).waitFor();
  await second.page.locator('#cloudEmailLogin').fill(fixtureEmail);
+ await second.page.locator('[data-email-fallback] summary').click();
  await second.page.getByRole('button',{name:'寄送 Email 登入信'}).click();
  await second.page.locator('[data-email-login-status]').getByText(/登入信已寄出/).waitFor();
  await second.page.locator('#cloudEmailLink').fill(loginLink('good'.repeat(16),'signup'));
@@ -115,6 +131,42 @@ try{
  assert.equal(await preview.page.locator('[data-cloud-login]').isVisible(),false);
  await assert.rejects(preview.page.evaluate(()=>TwinCloudSync.sendEmailLoginLink('fixture@example.test')),/cloud_site_origin_mismatch/);
  await assert.rejects(preview.page.evaluate(()=>TwinCloudSync.verifyEmailLoginLink('fixture@example.test','placeholder')),/cloud_site_origin_mismatch/);
+ await assert.rejects(preview.page.evaluate(()=>TwinCloudSync.signInWithAppPassword('fixture@example.test','placeholder')),/cloud_site_origin_mismatch/);
+ await assert.rejects(preview.page.evaluate(()=>TwinCloudSync.setAppPassword('synthetic-password')),/cloud_site_origin_mismatch/);
+ const desk=browserDevice.page;
+ await desk.locator('[data-password-setup-ui] summary').click();
+ await desk.locator('#cloudNewPassword').fill(testPassword);
+ await desk.locator('#cloudConfirmPassword').fill('mismatched-password');
+ await desk.getByRole('button',{name:'設定 App 專用密碼',exact:true}).click();
+ await desk.locator('[data-password-setup-status]').getByText(/不一致/).waitFor();
+ assert.equal(fixturePassword,null);
+ await desk.locator('#cloudConfirmPassword').fill(testPassword);
+ await desk.evaluate(()=>sessionStorage.setItem('fixture-reauth','1'));
+ await desk.getByRole('button',{name:'設定 App 專用密碼',exact:true}).click();
+ await desk.locator('[data-password-setup-status]').getByText(/重新用登入信登入/).waitFor();
+ assert.equal(fixturePassword,null);
+ await desk.evaluate(()=>sessionStorage.removeItem('fixture-reauth'));
+ await desk.locator('#cloudNewPassword').fill(testPassword);
+ await desk.locator('#cloudConfirmPassword').fill(testPassword);
+ await desk.getByRole('button',{name:'設定 App 專用密碼',exact:true}).click();
+ await desk.locator('[data-password-setup-status]').getByText(/設定完成/).waitFor();
+ assert.equal(fixturePassword,testPassword);
+ const phone=await device({phone:true}),q=phone.page;
+ await assert.rejects(q.evaluate(()=>TwinCloudSync.setAppPassword('synthetic-password')),/cloud_sync_not_authenticated/);
+ await q.locator('#cloudEmailLogin').fill(fixtureEmail);
+ await q.locator('#cloudAppPassword').fill('wrong-password!');
+ await q.getByRole('button',{name:'密碼登入',exact:true}).click();
+ await q.locator('[data-email-login-status]').getByText(/不正確/).waitFor();
+ assert.equal(await q.evaluate(async()=> (await TwinCloudSync.getStatus()).authenticated),false);
+ await q.locator('#cloudAppPassword').fill(testPassword);
+ await q.getByRole('button',{name:'密碼登入',exact:true}).click();
+ await q.locator('#cloudSyncStatus').getByText(fixtureEmail,{exact:true}).waitFor();
+ assert.equal(await q.evaluate(async()=> (await TwinCloudSync.getStatus()).user.id),fixtureUser);
+ assert.equal(await q.evaluate(p=>JSON.stringify({...localStorage,...sessionStorage}).includes(p),testPassword),false);
+ await q.reload();await q.getByRole('button',{name:'設定'}).click();
+ await q.locator('#cloudSyncStatus').getByText(fixtureEmail,{exact:true}).waitFor();
+ assert.equal(await q.evaluate(async()=> (await TwinCloudSync.getStatus()).user.id),fixtureUser);
+
  assert.deepEqual(errors,[]);
  console.log('PASS: separate browser/PWA contexts, own-context email link, resend cooldown, invalid/expired links, wrong account, malicious redirect, persisted reload, no preview login, same-account local metadata preserved.');
 }finally{await browser.close();}

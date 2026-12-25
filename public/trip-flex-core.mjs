@@ -9,13 +9,24 @@ export function makeStop(title='',opts={}){return {id:id(),title:String(title),t
 export function makeDay(date,stops=[]){return {id:id(),date,stops};}
 function parseStop(line,alternative=false){
  let raw=line.trim().replace(/^[-•・\u2022]\s*/,'');if(!raw)return null;
- const links=[...raw.matchAll(/https?:\/\/[^\s<>"，。；、）]+/g)].map(m=>m[0].replace(/[),，。；]+$/,''));
- raw=raw.replace(/https?:\/\/[^\s<>"，。；、）]+/g,'').trim().replace(/[：:]$/,'');
+ const departure=raw.match(/^(早餐後|午餐後|晚餐後)\s*出發[，,、\s]*預計\s*(\d{1,2}:\d{2}|\d{4})$/);
+ if(departure){let t=departure[2];if(/^\d{4}$/.test(t))t=t.slice(0,2)+':'+t.slice(2);const [h,n]=t.split(':').map(Number);if(h<=23&&n<=59)return makeStop('出發',{time:t.padStart(5,'0'),note:departure[1],alternative});}
+ const original=raw;
+ const matches=[...raw.matchAll(/https?:\/\/[^\s<>"，。；、）]+/g)];
+ const links=matches.map(m=>m[0].replace(/[),，。；]+$/,''));
+ let linkNote='';
+ if(matches.length){
+  const first=matches[0], prefix=raw.slice(0,first.index).trim();
+  if(prefix&&prefix.replace(/[：:(（\s]+$/,'').trim()){
+   raw=prefix.replace(/[：:(（\s]+$/,'').trim();
+   linkNote=matches.map((m,i)=>original.slice(m.index+m[0].length,matches[i+1]?.index??original.length).replace(/^[)）:：\s]+/,'').replace(/[(（\s]+$/,'').trim()).filter(Boolean).join(' ');
+  }else raw=raw.replace(/https?:\/\/[^\s<>"，。；、）]+/g,'').trim().replace(/[：:]$/,'');
+ }
  if(!raw&&links.length)return makeStop('',{url:links[0],alternative,note:links.slice(1).join('\n')});
  let time='';const m=raw.match(/^(最晚\s*)?(\d{1,2}:\d{2}|[0-2]\d[0-5]\d|早餐後|午餐後|晚餐後|上午|下午|晚餐|午餐|早餐)\s*(?:[：:、]\s*|\s+|(?=[\u3400-\u9fff]))/);
  if(m){let t=m[2];if(/^\d{4}$/.test(t))t=t.slice(0,2)+':'+t.slice(2);if(/^\d{1,2}:\d{2}$/.test(t)){const [h,n]=t.split(':').map(Number);if(h>23||n>59)t='';}if(t){time=(m[1]||'')+t;raw=raw.slice(m[0].length);}}
  let note='';const notes=raw.match(/[（(]([^()（）]+)[）)]/g)||[];if(notes.length){note=notes.join(' ');raw=raw.replace(/[（(]([^()（）]+)[）)]/g,'').trim();}
- return makeStop(raw.trim().replace(/[：:]$/,'')||'未命名地點',{time,note:[note,...links.slice(1)].filter(Boolean).join('\n'),url:links[0]||'',alternative});
+ return makeStop(raw.trim().replace(/[：:]$/,'')||'未命名地點',{time,note:[note,linkNote,...links.slice(1)].filter(Boolean).join('\n'),url:links[0]||'',alternative});
 }
 export function parseFlexText(text,startDate){
  if(!validDate(startDate))throw Error('請選正確日期');
