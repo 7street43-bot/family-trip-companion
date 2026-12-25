@@ -17,6 +17,13 @@ export function createClient(url,key,options){
   auth:{
    getSession:async()=>ok({session:persisted()}),
    getUser:async()=>ok({user:persisted()?.user||null}),
+   signInWithOAuth:async({provider,options:opts})=>{
+    if(provider!=='google'||opts.redirectTo!==location.origin+'/'||opts.queryParams.prompt!=='select_account')throw new Error('unexpected OAuth request');
+    increment('google');const selected=sessionStorage.getItem('fixture-google-wrong')==='1'?{id:'other-user',email:'other@example.test'}:user;
+    if(sessionStorage.getItem('fixture-google-disabled')==='1')return {error:{code:'provider_disabled',message:'Unsupported provider: provider is not enabled'}};
+    localStorage.setItem('fixture-auth-session',JSON.stringify({user:selected,access_token:'fixture-google-access',refresh_token:'fixture-google-refresh'}));
+    location.assign(opts.redirectTo);return ok({provider,url:'https://fixture.supabase.co/auth/v1/authorize'});
+   },
    updateUser:async({password})=>{
     if(!persisted()||!options.auth.persistSession)throw new Error('unauthenticated update');
     if(sessionStorage.getItem('fixture-reauth')==='1')return {error:{code:'reauthentication_needed',message:'reauthenticate'}};
@@ -167,6 +174,30 @@ try{
  await q.locator('#cloudSyncStatus').getByText(fixtureEmail,{exact:true}).waitFor();
  assert.equal(await q.evaluate(async()=> (await TwinCloudSync.getStatus()).user.id),fixtureUser);
 
+ // Google is the primary sign-in path, never sends an email, and persists the
+ // same verified account across reload. A different pre-existing owner is rejected.
+ const google=await device(),gp=google.page;
+ await gp.evaluate(async()=>{await TwinDB.put('meta',{key:'cloudSyncV1',value:{userId:'fixture-user',cursor:0,records:{},initialized:false}});await TwinDB.put('meta',{key:'google-local-marker',value:'keep'});});
+ await gp.getByRole('button',{name:'使用 Google 帳號登入'}).click();
+ await gp.locator('#cloudSyncStatus').getByText(fixtureEmail,{exact:true}).waitFor({timeout:15000});
+ assert.equal(await gp.evaluate(async()=> (await TwinCloudSync.getStatus()).user.id),fixtureUser);
+ assert.equal(await gp.evaluate(()=>JSON.parse(sessionStorage.getItem('fixture-auth-counts')).send),undefined);
+ assert.equal(await gp.evaluate(async()=> (await TwinDB.get('meta','google-local-marker')).value),'keep');
+ await gp.reload();await gp.getByRole('button',{name:'設定'}).click();await gp.locator('#cloudSyncStatus').getByText(fixtureEmail,{exact:true}).waitFor();
+ const wrong=await device(),wp=wrong.page;
+ await wp.evaluate(async()=>{await TwinDB.put('meta',{key:'cloudSyncV1',value:{userId:'fixture-user',cursor:0,records:{},initialized:false}});await TwinDB.put('entities',{id:'google-keep',name:'keep',type:'attraction',updatedAt:'2027-01-01T00:00:00Z'});sessionStorage.setItem('fixture-google-wrong','1');});
+ await wp.getByRole('button',{name:'使用 Google 帳號登入'}).click();
+ await wp.locator('[data-email-login-status]').getByText(/不是原本同步帳號/).waitFor({timeout:15000});
+ assert.equal(await wp.evaluate(async()=> (await TwinCloudSync.getStatus()).authenticated),false);
+ assert.equal(await wp.evaluate(async()=> (await TwinDB.get('entities','google-keep')).name),'keep');
+ assert.equal(await wp.evaluate(async()=> (await TwinDB.get('meta','cloudSyncV1')).value.userId),fixtureUser);
+ const disabled=await device(),dp=disabled.page;
+ await dp.evaluate(()=>sessionStorage.setItem('fixture-google-disabled','1'));
+ await dp.getByRole('button',{name:'使用 Google 帳號登入'}).click();
+ await dp.locator('[data-email-login-status]').getByText(/Google 登入尚未啟用/).waitFor();
+ assert.equal(await dp.evaluate(async()=> (await TwinCloudSync.getStatus()).authenticated),false);
+ assert.equal(await preview.page.getByRole('button',{name:'使用 Google 帳號登入'}).isVisible(),false);
+ await assert.rejects(preview.page.evaluate(()=>TwinCloudSync.signInWithGoogle()),/cloud_site_origin_mismatch/);
  assert.deepEqual(errors,[]);
  console.log('PASS: separate browser/PWA contexts, own-context email link, resend cooldown, invalid/expired links, wrong account, malicious redirect, persisted reload, no preview login, same-account local metadata preserved.');
 }finally{await browser.close();}
