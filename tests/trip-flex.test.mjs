@@ -70,3 +70,18 @@ test('zero-stop legacy note conversion prepares the existing ID and original not
  assert.deepEqual(draft.trip.participants,legacy.participants);
  assert.equal(legacy.stops.length,0);
 });
+
+test('untouched outing preview follows revised plan without overwriting real progress', async()=>{
+ const {makeDay,makeStop,copy,refreshUntouchedActual,outingStatus}=await import('../public/trip-flex-core.mjs');
+ const old=[makeDay('2030-01-01',[makeStop('早餐'),makeStop('舊景點')]),makeDay('2030-01-02',[makeStop('飯店')])];
+ const newer=copy(old);newer[0].stops[1].title='新景點';newer[0].stops.push(makeStop('新備案',{alternative:true}));
+ const originalActual=actualFromPlan(old);
+ const refreshed=refreshUntouchedActual(old,newer,originalActual);
+ assert.equal(refreshed[0].stops[1].title,'新景點');assert.equal(refreshed[0].stops.length,3);
+ const progress=actualFromPlan(old);progress[0].stops[0].status='done';
+ assert.deepEqual(refreshUntouchedActual(old,newer,progress),progress);
+ const manuallyChanged=actualFromPlan(old);manuallyChanged[0].stops[1].title='臨時改站';
+ assert.deepEqual(refreshUntouchedActual(old,newer,manuallyChanged),manuallyChanged);
+ assert.equal(outingStatus(progress,'2030-01-01').current.title,'舊景點');assert.equal(outingStatus(progress,'2030-01-02').current.title,'飯店');
+ assert.equal(outingStatus(refreshed,'2030-01-01').total,2);
+});

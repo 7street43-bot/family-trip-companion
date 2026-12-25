@@ -81,6 +81,19 @@ export function addSavedPlace(plan,actual,entity,{dayId,beforeId='',time='',alte
  return {plan:days,actual:progress,stop};
 }
 export function actualFromPlan(plan){return copy(plan).map(d=>({...d,stops:d.stops.map(s=>({...s,status:'pending'}))}));}
+// An opened-but-untouched outing is a projection, not a second frozen plan.
+export function refreshUntouchedActual(previousPlan, nextPlan, actual) {
+ if(!actual) return null;
+ return JSON.stringify(actual)===JSON.stringify(actualFromPlan(previousPlan))
+  ? actualFromPlan(nextPlan) : actual;
+}
+export function outingStatus(days,date) {
+ const ordered=[...days].sort((a,b)=>a.date.localeCompare(b.date));
+ const day=ordered.find(d=>d.date===date)||ordered.find(d=>d.date>date)||ordered.at(-1);
+ const main=(day?.stops||[]).filter(s=>!s.alternative);
+ const pending=main.filter(s=>s.status==='pending');
+ return {day,current:pending[0]||null,next:pending[1]||null,done:main.filter(s=>s.status==='done').length,skipped:main.filter(s=>s.status==='skipped').length,total:main.length};
+}
 export function completePlan(actual){return copy(actual).map(d=>({...d,stops:d.stops.map(s=>s.alternative||s.status==='skipped'?s:s.status==='pending'?{...s,status:'done'}:s)}));}
 export function journalDraft(trip,actual){
  const visited=actual.map(d=>({...d,stops:d.stops.filter(s=>s.status==='done'&&!s.alternative)})).filter(d=>d.stops.length);

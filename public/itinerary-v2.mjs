@@ -322,7 +322,7 @@ async function toggleDayStop(id,button) {
     const fresh=await TwinDB.get('itineraries',tripId);
     if(!isV2Trip(fresh)||!fresh.stops.some(s=>s.id===id))throw new Error('missing stop');
     const updated={...fresh,updatedAt:new Date().toISOString(),stops:fresh.stops.map(s=>s.id===id?{...s,dayDone:!s.dayDone}:s)};
-    await TwinDB.put('itineraries',updated);markTripDirty();
+    await TwinDB.put('itineraries',updated);markTripDirty();window.dispatchEvent(new CustomEvent('trip-local-changed',{detail:{trip:updated}}));
     if(ui.screen==='day'&&ui.draft?.id===tripId&&root.contains(button)){ui.draft=updated;render();}
   } catch {if(root.contains(button)){button.disabled=false;button.insertAdjacentHTML('afterend','<span role="alert">無法儲存進度，請再試一次。</span>');}}
   finally {ui.busy=false;}
@@ -600,7 +600,7 @@ async function saveDraft() {
   try {
     const checked=ui.draft;
     const saved = createTrip({ ...checked, stops:checked.stops.map(stopForStorage), status: 'planned', createdAt: checked.createdAt });
-    await TwinDB.put('itineraries', saved);markTripDirty();
+    await TwinDB.put('itineraries', saved);markTripDirty();window.dispatchEvent(new CustomEvent('trip-local-changed',{detail:{trip:saved}}));
     if(navToken===ui.navigation&&root.querySelector('[data-it2-screen="arrange"]'))await openTrip(saved.id,{day:true});
   } catch {
     const status=root.querySelector('.simple-trip-error');
@@ -625,7 +625,7 @@ async function deleteTrip(id) {
     if (current) await TwinDB.remove('itineraries',id);
     if (await TwinDB.get('itineraries',id)) throw new Error('not_removed');
     ui.listNotice=`已刪除「${title}」`;
-    ui.listSyncPending=true;markTripDirty();
+    ui.listSyncPending=true;markTripDirty();window.dispatchEvent(new CustomEvent('trip-local-changed',{detail:{id}}));
   } catch {
     ui.listSyncPending=false;ui.listNotice='行程已變動或未能刪除，請確認清單後再試。';
   } finally {
