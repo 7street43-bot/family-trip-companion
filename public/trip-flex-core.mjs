@@ -1,5 +1,5 @@
 import {createTrip} from './itinerary-v2-core.mjs';
-import {journalStopLine} from './journal-reader-core.mjs';
+import {journalStopLine,journalEntityIntro} from './journal-reader-core.mjs';
 const id=()=>globalThis.crypto?.randomUUID?.()||'flex-'+Date.now()+'-'+Math.random().toString(36).slice(2);
 export const copy=o=>JSON.parse(JSON.stringify(o));
 export const validDate=s=>/^\d{4}-\d{2}-\d{2}$/.test(s||'')&&!Number.isNaN(Date.parse(s+'T12:00:00Z'))&&new Date(s+'T12:00:00Z').toISOString().slice(0,10)===s;
@@ -58,6 +58,27 @@ export function projectFlex(trip,planDays,actualDays=null){
  // Existing home reads the first/next stop projection; the rich plan remains the source.
  base.stops=base.stops.map((s,i)=>({...s,done:stops[i]?.done,flexDate:stops[i]?.flexDate}));
  return {...base,flex:{version:1,planDays:days,actualDays:actual},endDate:chosen.at(-1)?.date||base.date,status:'planned'};
+}
+// Add from a saved place to the authoritative daily plan, not its flat projection.
+export function addSavedPlace(plan,actual,entity,{dayId,beforeId='',time='',alternative=false}={}){
+ const days=copy(plan), day=days.find(d=>d.id===dayId);
+ if(!day||!entity?.id||!String(entity.name||'').trim())throw Error('行程日期或收藏已變更，請重新選擇。');
+ const same=s=>s.entityId===entity.id||(!s.entityId&&s.title.trim().normalize('NFKC')===entity.name.trim().normalize('NFKC'));
+ if(day.stops.some(same))throw Error('這個景點已在這一天，不需要重複加入。');
+ const stop=makeStop(entity.name.trim(),{entityId:entity.id,time:String(time).trim(),alternative:!!alternative,url:journalEntityIntro(entity),address:String(entity.address||[entity.county,entity.district].filter(Boolean).join(' ')),note:''});
+ const index=beforeId?day.stops.findIndex(s=>s.id===beforeId):day.stops.length;
+ if(index<0)throw Error('站點順序已變更，請重新選擇。');
+ day.stops.splice(index,0,stop);
+ const progress=actual?copy(actual):null;
+ if(progress){
+  let actualDay=progress.find(d=>d.id===day.id||d.date===day.date);
+  if(!actualDay){actualDay={id:day.id,date:day.date,stops:[]};progress.push(actualDay);}
+  if(!actualDay.stops.some(same)){
+   const at=beforeId?actualDay.stops.findIndex(s=>s.id===beforeId):-1;
+   actualDay.stops.splice(at<0?actualDay.stops.length:at,0,copy(stop));
+  }
+ }
+ return {plan:days,actual:progress,stop};
 }
 export function actualFromPlan(plan){return copy(plan).map(d=>({...d,stops:d.stops.map(s=>({...s,status:'pending'}))}));}
 export function completePlan(actual){return copy(actual).map(d=>({...d,stops:d.stops.map(s=>s.alternative||s.status==='skipped'?s:s.status==='pending'?{...s,status:'done'}:s)}));}
