@@ -87,3 +87,44 @@
 .journal-memory-stop{padding-bottom:13px}
 .journal-preview-photo{border:1px dashed #b4c9ba;border-radius:14px;padding:17px;text-align:center;color:#668070}
 @media(max-width:520px){.journal-memory-hero{padding:0}.journal-memory-hero-copy{padding:16px}.journal-cover-photo{height:170px}}
+
+/* v1.7 — everyday memory editor */
+.journal-panel.has-composer .journal-body{display:block}
+.journal-panel.has-composer .journal-left{display:block;width:100%;max-width:760px;box-sizing:border-box;margin:auto}
+.journal-panel.has-composer .journal-right{display:none}
+.journal-compose-header{margin:0 0 16px}
+.journal-compose-header h3{font-size:1.3rem;margin:0 0 4px;color:#234935}
+.journal-compose-header p,.journal-compose-hint{margin:5px 0 12px;color:#627568;font-size:.88rem;line-height:1.6}
+.journal-compose-tools,.journal-compose-day-head,.journal-stop-edit>header,.journal-card-inline{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+.journal-compose-tools strong{color:#254f39}
+.journal-compose-day{background:#fbfcf7;border:1px solid #ceddce;border-radius:18px;overflow:hidden;margin:14px 0}
+.journal-compose-day-head{background:#e6efe2;padding:12px}
+.journal-compose-day-head>div{display:flex;gap:10px;align-items:center;flex-wrap:wrap;min-width:0}
+.journal-day-eyebrow{color:#466b4d;font-size:.77rem;font-weight:800;letter-spacing:.08em}
+.journal-compose-day-head input,.journal-card-field input,.journal-card-field textarea,.journal-other-place input{min-width:0;box-sizing:border-box;border:1px solid #cdd8ce;border-radius:10px;color:#273b2e;background:#fff;padding:10px;font:inherit;min-height:44px;width:100%}
+.journal-compose-day-head input{width:auto;max-width:100%}
+.journal-compose-items{display:grid;gap:10px;padding:12px}
+.journal-stop-edit,.journal-compose-note{background:#fff;border:1px solid #e0e5d9;border-radius:12px;padding:12px;min-width:0}
+.journal-stop-marker{font-size:.86rem;font-weight:700;color:#416b54}
+.journal-card-inline{justify-content:flex-end}
+.journal-card-field{display:block;margin:8px 0}
+.journal-card-field span{display:block;font-size:.82rem;font-weight:700;margin-bottom:4px;color:#607366}
+.journal-stop-extra summary,.journal-other-places summary{min-height:40px;display:list-item;cursor:pointer;color:#446b52;font-size:.86rem;padding-top:8px;box-sizing:border-box}
+.journal-compose-note{background:#fffaf0}
+.journal-compose-day button,.journal-compose-tools button,.journal-other-place button{min-height:38px;padding:8px 10px;font-size:.83rem}
+.journal-add-day{display:block;width:100%;background:#e7f1e6;color:#2c6944;border:1px dashed #8eb59b;border-radius:12px;min-height:46px;font:700 1rem inherit;margin:8px 0 14px;cursor:pointer}
+.journal-other-place{display:flex;gap:8px;margin:6px 0}
+.journal-sticky-save{position:sticky;bottom:-1px;background:#f8faf5;box-shadow:0 -6px 15px #f8faf5;padding:12px 0;z-index:2}
+.journal-sticky-save button{flex:1}
+.journal-photo-select{display:block;border:1px dashed #96b5a0;background:#f0f5eb;border-radius:12px;padding:12px;color:#355c43;cursor:pointer}
+.journal-photo-select input{display:block;max-width:100%;margin-top:8px}
+.journal-queued-previews{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0}
+.journal-queued-previews article{position:relative;min-width:0;overflow:hidden;border-radius:8px;background:#eef2e9}
+.journal-queued-previews img{width:100%;aspect-ratio:1;object-fit:cover;display:block}
+.journal-queued-previews small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;padding:4px;font-size:.67rem}
+.journal-queued-previews button{position:absolute;right:4px;top:4px;border:none;background:#203c2cdd;color:white;border-radius:50%;height:30px;width:30px;font-size:18px}
+.journal-pending-row{display:flex;justify-content:space-between;gap:10px;padding:10px 0;border-top:1px solid #dbe4d7}
+.journal-pending-row small{display:block;margin-top:3px}
+@media(max-width:520px){.journal-compose-items{padding:8px}.journal-stop-edit,.journal-compose-note{padding:9px}.journal-compose-day-head{padding:10px}.journal-card-field input,.journal-card-field textarea{font-size:16px}.journal-sticky-save{padding-bottom:10px}}
+.journal-intro-link span[aria-hidden]{font-size:0!important;display:inline-block;vertical-align:middle;width:.63rem;height:.63rem;border-top:1.5px solid currentColor;border-right:1.5px solid currentColor;margin:0 3px;position:relative}
+.journal-intro-link span[aria-hidden]::after{content:"";position:absolute;top:3px;right:-2px;width:.74rem;height:1.5px;background:currentColor;transform:rotate(-45deg);transform-origin:right center}

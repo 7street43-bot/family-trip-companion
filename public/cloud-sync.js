@@ -262,6 +262,7 @@
     STATE.lastChangeSeq = 0;
     const { error } = await c.auth.signOut();
     if (error) throw error;
+    window.dispatchEvent?.(new Event('journal-scope-changed'));
   }
 
   async function requireSession() {
@@ -510,6 +511,7 @@
     const uid = String(user.id);
     const meta = await loadMeta();
     if (meta.userId && String(meta.userId) !== uid) {
+      window.dispatchEvent?.(new Event('journal-scope-changed'));
       const stamp = Date.now();
       await backupLocal(`${ACCOUNT_BACKUP_PREFIX}:${meta.userId}:${stamp}`);
       await clearLocalSyncStores();
@@ -706,6 +708,7 @@
       STATE.subscription = null;
     }
 
+    window.dispatchEvent?.(new Event('journal-scope-changed'));
     STATE.workspaceId = targetId;
     STATE.userId = String(session.user?.id || '');
     STATE.lastChangeSeq = 0;

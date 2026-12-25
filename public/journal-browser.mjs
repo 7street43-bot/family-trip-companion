@@ -193,8 +193,10 @@ export function createBrowserJournalBinding({
     try {
       const client = await getMediaClient();
       const workspaceId = await ensureWorkspace();
+      const {expectedScope,...safePayload}=payload;
+      if(expectedScope&&expectedScope!==`${state.session?.user?.id||''}:${workspaceId}`)throw new JournalClientError('家庭已切換，未送出照片。',{code:'journal_queue_scope_changed',category:'access'});
       if (typeof client[method] !== 'function') throw new JournalClientError(`Unknown Journal media method: ${method}`, { code:'journal_media_method_invalid', category:'validation' });
-      return await client[method]({ workspaceId, entryId, ...payload });
+      return await client[method]({ ...safePayload, workspaceId, entryId });
     } catch (err) {
       state.lastError = err?.message || String(err);
       throw err;
@@ -207,8 +209,8 @@ export function createBrowserJournalBinding({
     ensureWorkspace,
     async queueScope(){const id=await ensureWorkspace();return `${state.session.user.id}:${id}`;},
     getClient,
-    createEntry:(input, opts) => call('createEntry', input, opts),
-    updateEntry:(id, version, patch, opts) => call('updateEntry', id, version, patch, opts),
+    createEntry:async(input,opts={})=>{if(opts.expectedScope){const id=await ensureWorkspace();if(opts.expectedScope!==`${state.session?.user?.id||''}:${id}`)throw new JournalClientError('家庭已切換，未送出日誌。',{code:'journal_queue_scope_changed',category:'access'});}return call('createEntry',input,opts);},
+    updateEntry:async(id,version,patch,opts={})=>{if(opts.expectedScope){const wid=await ensureWorkspace();if(opts.expectedScope!==`${state.session?.user?.id||''}:${wid}`)throw new JournalClientError('家庭已切換，未送出修改。',{code:'journal_queue_scope_changed',category:'access'});}return call('updateEntry',id,version,patch,opts);},
     archiveEntry:(id, version, opts) => call('archiveEntry', id, version, opts),
     restoreEntry:(id, version, opts) => call('restoreEntry', id, version, opts),
     createBlock:(entryId, input, opts) => call('createBlock', entryId, input, opts),
@@ -219,9 +221,9 @@ export function createBrowserJournalBinding({
     listEntries:(opts) => call('listEntries', opts),
     getEntry:(id, opts) => call('getEntry', id, opts),
     uploadPhoto:(entryId, file, opts = {}) => mediaCall('uploadPhoto', entryId, { file, ...opts }),
-    updateMedia:(entryId, mediaId, expectedVersion, patch, opts = {}) => mediaCall('update', entryId, { mediaId, expectedVersion, patch, mutationId:opts.mutationId }),
-    archiveMedia:(entryId, mediaId, expectedVersion, opts = {}) => mediaCall('archive', entryId, { mediaId, expectedVersion, mutationId:opts.mutationId }),
-    restoreMedia:(entryId, mediaId, expectedVersion, opts = {}) => mediaCall('restore', entryId, { mediaId, expectedVersion, mutationId:opts.mutationId }),
+    updateMedia:(entryId, mediaId, expectedVersion, patch, opts = {}) => mediaCall('update', entryId, { mediaId, expectedVersion, patch, mutationId:opts.mutationId, expectedScope:opts.expectedScope }),
+    archiveMedia:(entryId, mediaId, expectedVersion, opts = {}) => mediaCall('archive', entryId, { mediaId, expectedVersion, mutationId:opts.mutationId, expectedScope:opts.expectedScope }),
+    restoreMedia:(entryId, mediaId, expectedVersion, opts = {}) => mediaCall('restore', entryId, { mediaId, expectedVersion, mutationId:opts.mutationId, expectedScope:opts.expectedScope }),
     mediaSignedUrl:async(storagePath, expiresIn = 900) => {
       const id=await ensureWorkspace();
       if(!String(storagePath).startsWith(id+'/'))throw new JournalClientError('照片不屬於目前家庭。',{code:'journal_media_workspace_mismatch',category:'access'});

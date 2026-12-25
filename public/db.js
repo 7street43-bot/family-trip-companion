@@ -199,5 +199,19 @@
       stamp(tx);await done;announce();return {status:'deleted'};
     }catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
   }
-  window.TwinDB = { openDB, getAll, get, put, remove, replaceStore, bulkPut, snapshot, atomicImport, initPackProfile, writePackChecks,pendingSyncToken,clearSyncDirty,applyRemote,deleteCustomPackProfile };
+  async function countMetaPrefix(prefix){
+    const db=await openDB(),tx=db.transaction('meta','readonly'),done=txDone(tx);
+    try{const n=await reqP(tx.objectStore('meta').count(IDBKeyRange.bound(prefix,prefix+'\uffff')));await done;return n;}finally{db.close();}
+  }
+  async function getMetaPrefix(prefix){
+    const db=await openDB(),tx=db.transaction('meta','readonly'),done=txDone(tx);
+    try{const rows=await reqP(tx.objectStore('meta').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff')));await done;return rows.filter(r=>typeof r.key==='string'&&r.key.startsWith(prefix));}finally{db.close();}
+  }
+  // CAS revision rather than serializing the potentially large Blob fields.
+  async function compareJournalMeta(key,expectedRevision,next){
+    if(!String(key).startsWith('journalV17Pending:'))throw Error('journal_meta_key_invalid');
+    const db=await openDB(),tx=db.transaction('meta','readwrite'),done=txDone(tx),s=tx.objectStore('meta');
+    try{const old=await reqP(s.get(key));const match=expectedRevision===null?!old:old?.revision===expectedRevision;if(match){if(next)s.put(next);else s.delete(key);}await done;return match;}finally{db.close();}
+  }
+  window.TwinDB = { openDB, getAll, get, put, remove, replaceStore, bulkPut, snapshot, atomicImport, initPackProfile, writePackChecks,pendingSyncToken,clearSyncDirty,applyRemote,deleteCustomPackProfile,getMetaPrefix,countMetaPrefix,compareJournalMeta };
 })();
