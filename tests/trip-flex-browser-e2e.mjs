@@ -20,7 +20,7 @@ async function device(width,height,phone){
  await page.getByRole('button',{name:'行程',exact:true}).waitFor();
  await page.waitForFunction(()=>!!window.TwinDB&&!!window.TwinItineraryV2);
  await page.evaluate(()=>{
-  const stub={owner:'test-same-account',getStatus:async()=>({configured:true,originMatch:true,authenticated:true}),syncNow:async()=>{const local=await TwinDB.getAll('itineraries');for(const t of local)await window.fixturePush(t);for(const t of await window.fixturePull())await TwinDB.put('itineraries',t);return {status:'ok'};},subscribe:async()=>{}};
+  const stub={owner:'test-same-account',getStatus:async()=>({configured:true,originMatch:true,authenticated:true}),syncNow:async()=>{const token=await TwinDB.pendingSyncToken();const local=await TwinDB.getAll('itineraries');for(const t of local)await window.fixturePush(t);for(const t of await window.fixturePull())await TwinDB.applyRemote('itineraries',t.id,local.find(x=>x.id===t.id),t,false);if(token)await TwinDB.clearSyncDirty(token);return {status:'ok',pending:!!(await TwinDB.pendingSyncToken())};},subscribe:async()=>{}};
   window.TwinCloudSync=stub;
  });
  return {ctx,page};
@@ -35,7 +35,7 @@ try{
  await p.getByRole('button',{name:'整理成行程卡'}).click();
  assert.equal(await p.locator('.flex-day').count(),2);
  await p.getByRole('button',{name:'儲存行程'}).click();
- await p.getByText('已同步',{exact:true}).waitFor();
+ await p.locator('[data-flex-sync-status]').filter({hasText:/^已同步$/}).waitFor();
  assert.equal(data.size,1);
  const id=[...data.keys()][0];
  await p.evaluate(()=>window.scrollTo(0,0));await p.screenshot({path:'/tmp/family-flex-desktop.png',fullPage:false});
@@ -52,7 +52,7 @@ try{
  m.once('dialog',d=>d.accept());
  await m.getByRole('button',{name:'按計畫完成剩餘站點'}).click();
  await m.getByRole('button',{name:'儲存出遊進度'}).click();
- await m.getByText('已同步',{exact:true}).waitFor();
+ await m.locator('[data-flex-sync-status]').filter({hasText:/^已同步$/}).waitFor();
  let saved=data.get(id);
  assert.equal(saved.flex.planDays[0].stops.find(s=>s.title==='測試動物園').status,'pending');
  assert.equal(saved.flex.actualDays[0].stops.find(s=>s.title==='測試動物園').status,'skipped');

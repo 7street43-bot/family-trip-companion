@@ -49,7 +49,7 @@ app = app.replace(migrationBlock, `    if (runMigrations) {\n      await migrate
 // surface. Those modules own #app while active.
 const cloudRefresh = `  async function cloudSyncAndRefresh(){\n    const result=await TwinCloudSync.syncNow();\n    await reloadData();render();\n    return result;\n  }`;
 if (!app.includes(cloudRefresh)) throw new Error('app.js cloud refresh anchor missing');
-app = app.replace(cloudRefresh, `  function auxiliarySurfaceActive(){\n    return !!document.querySelector('[data-it2-screen]') || !!document.querySelector('#journalNavBtn.active');\n  }\n\n  async function cloudSyncAndRefresh(){\n    const result=await TwinCloudSync.syncNow();\n    await reloadData();\n    if(!auxiliarySurfaceActive()) render();\n    if(result.status==='ok')window.dispatchEvent(new CustomEvent('trip-cloud-synced'));\n    return result;\n  }`);
+app = app.replace(cloudRefresh, `  function auxiliarySurfaceActive(){\n    return !!document.querySelector('[data-it2-screen]') || !!document.querySelector('#journalNavBtn.active');\n  }\n\n  async function cloudSyncAndRefresh(){\n    let result;\n    try{result=await TwinCloudSync.syncNow();if(result.status==='busy')return result;await refreshAfterCloudResult(result,{force:true});if(result.status==='ok')window.dispatchEvent(new CustomEvent('trip-cloud-synced',{detail:{...result,alreadyRefreshed:true}}));return result;}\n    catch(err){if(err.partial)await refreshAfterCloudResult(err.partial,{force:true});throw err;}\n  }`);
 
 // Startup/background work is idle-scheduled. pageshow/visibility no longer pull
 // inbox automation into the first 50ms and overwrite an interaction in progress.
@@ -64,7 +64,7 @@ app = app.replace(initLine, `      await ensureSeeded(); await reloadData({runMi
 // Cloud Sync remains automatic, but starts outside the first interaction window.
 const cloudStartup = `      if(window.TwinCloudSync){TwinCloudSync.getStatus().then(async st=>{if(!st.authenticated)return;try{await cloudSyncAndRefresh();await TwinCloudSync.subscribe(()=>{setTimeout(()=>cloudSyncAndRefresh().catch(()=>{}),250);});}catch(err){console.warn('Cloud sync startup:',err);}}).catch(()=>{});}`;
 if (!app.includes(cloudStartup)) throw new Error('app.js cloud startup anchor missing');
-app = app.replace(cloudStartup, `      if(window.TwinCloudSync) scheduleIdleTask(()=>TwinCloudSync.getStatus().then(async st=>{if(!st.authenticated)return;try{await cloudSyncAndRefresh();await TwinCloudSync.subscribe(()=>{setTimeout(()=>cloudSyncAndRefresh().catch(()=>{}),250);});}catch(err){console.warn('Cloud sync startup:',err);}}),{delay:900,timeout:3500});`);
+app = app.replace(cloudStartup, `      if(window.TwinCloudSync) scheduleIdleTask(()=>TwinCloudSync.getStatus().then(async st=>{if(!st.authenticated)return;try{await cloudSyncAndRefresh();}catch(err){console.warn('Cloud sync startup:',err);}try{await TwinCloudSync.subscribe(queueCloudRefresh);}catch(err){console.warn('Cloud sync subscription:',err);}}),{delay:900,timeout:3500});`);
 
 const legacySwBlock = `      if ('serviceWorker' in navigator) {\n        let reloading = false;\n        navigator.serviceWorker.addEventListener('controllerchange', () => {\n          if (reloading) return;\n          reloading = true;\n          location.reload();\n        });\n        navigator.serviceWorker.register('./sw.js?v=4.5.0-phase1.2', { updateViaCache:'none' })\n          .then(reg => reg.update().catch(()=>{}))\n          .catch(()=>{});\n      }`;
 if (!app.includes(legacySwBlock)) throw new Error('app.js legacy service-worker block missing');

@@ -15,7 +15,7 @@ function refreshActual(f){
  f.actualBaseline=copy(f.plan);
 }
 const current=f=>f.mode==='actual'?(f.actual||(f.actual=actualFromPlan(f.plan))):f.plan;
-function dirty(f){f.dirty=true;const status=document.querySelector('[data-flex-sync-status]');if(status)status.textContent='有尚未儲存的調整';}
+function dirty(f){f.dirty=true;const status=document.querySelector('[data-flex-sync-status]');if(status){status.dataset.flexDraftDirty='true';status.textContent='有尚未儲存的調整';}}
 
 function maps(s){return 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent([s.title,s.address].filter(Boolean).join(' '));}
 function field(key,label,value,placeholder=''){return '<label>'+label+'<input data-flex-field="'+key+'" value="'+e(value)+'" placeholder="'+e(placeholder)+'"></label>';}
@@ -55,7 +55,7 @@ export function renderFlex(f){
  const nav='<div class="flex-switch"><button data-flex-action="plan" class="it2-btn '+(!actual?'it2-btn-primary':'')+'">原始計畫</button><button data-flex-action="actual" class="it2-btn '+(actual?'it2-btn-primary':'')+'">出遊模式</button><button class="it2-btn" data-flex-action="preview-journal">預覽旅遊日誌</button></div>';
  const canAlign=actual&&f.actual&&f.actual.every(d=>d.stops.every(s=>s.status==='pending'))&&JSON.stringify(f.actual)!==JSON.stringify(actualFromPlan(f.plan));
  const align=canAlign?'<div class="flex-align-note"><span>出遊草稿與原始計畫不同。</span><button class="it2-btn" data-flex-action="align-plan">套用最新版計畫</button></div>':'';
- const sync='<div class="flex-sync"><span role="status" data-flex-sync-status>'+e(f.dirty?'有尚未儲存的調整':syncLabel())+'</span><button class="it2-btn" data-flex-action="sync">立即同步</button></div>';
+ const sync='<div class="flex-sync"><span role="status" data-flex-sync-status '+(f.dirty?'data-flex-draft-dirty="true"':'')+'>'+e(f.dirty?'有尚未儲存的調整':syncLabel())+'</span><button class="it2-btn" data-flex-action="sync">立即同步</button></div>';
  const sidebar='<aside class="flex-side">'+dayButtons(ds,f.selectedDay)+(!actual?quickOverview(ds)+sync:'')+'</aside>';
  return '<section class="it2-page it2-flow flex-page flex-v14 '+(actual?'flex-in-trip':'')+'" data-it2-screen="flex"><button class="it2-back" data-flex-action="back">‹ 我的行程</button><div class="flex-hero"><span class="flex-day-kicker">'+(actual?'出遊小幫手':'旅行計畫')+' · '+e(daysRange)+'</span><h1>'+e(f.title||'家庭出遊')+'</h1><p>'+ds.length+' 天 · '+mainCount+' 個主要站點</p>'+nav+'</div>'+(f.notice?'<div class="it2-list-notice" role="status"><strong>'+e(f.notice)+'</strong></div>':'')+align+'<div class="flex-layout">'+sidebar+'<div class="flex-content">'+(!actual?'<div class="flex-tools"><button class="it2-btn" data-flex-action="edit-plan">'+(f.editing?'完成編輯':'編輯行程')+'</button><details class="flex-rename" '+(f.editing?'open':'')+'><summary>修改旅遊名稱</summary><label>旅遊名稱<input id="flexTitle" value="'+e(f.title)+'"></label></details></div>':'')+ds.map((d,i)=>dayView(f,d,i,ds)).join('')+(actual?'<p class="flex-mode-note">完成或略過會自動儲存；原始計畫不會被覆蓋。</p>'+sync:'')+'<button class="it2-btn" data-flex-action="add-day">＋ 增加一天</button>'+(actual?'<button class="it2-btn flex-bulk-done" data-flex-action="all-done">按計畫完成剩餘站點</button>':'')+'</div></div><div class="flex-bottom">'+(f.error?'<p role="alert">'+e(f.error)+'</p>':'')+'<button class="it2-btn it2-btn-primary" data-flex-action="save">'+(actual?'儲存出遊進度':'儲存行程')+'</button>'+(actual?'<button class="it2-btn it2-btn-primary" data-flex-action="journal">轉成旅遊日誌</button>':'')+'</div></section>';
 }
