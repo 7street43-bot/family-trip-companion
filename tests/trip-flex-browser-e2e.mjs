@@ -61,6 +61,7 @@ try{
  await m.evaluate(()=>window.scrollTo(0,0));await m.screenshot({path:'/tmp/family-flex-mobile.png',fullPage:false});
  await m.getByRole('button',{name:'轉成旅遊日誌'}).click();
  await m.locator('#journalQuickForm').waitFor();
+ await m.getByRole('button',{name:'進階文字編輯'}).click();
  assert.match(await m.locator('#simpleJournalSummary').inputValue(),/2030-06-15[\s\S]*夜市[\s\S]*2030-06-16/);
  assert.doesNotMatch(await m.locator('#simpleJournalSummary').inputValue(),/測試動物園/);
  await m.locator('#simpleJournalPlaces').fill('夜市,測試兒童樂園,臨時景點');

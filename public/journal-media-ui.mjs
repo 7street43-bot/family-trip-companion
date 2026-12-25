@@ -1,7 +1,8 @@
 import journalBinding from './journal-browser.mjs';
+import {journalOutbox,checkJournalPhotos} from './journal-pending.mjs';
 import journalShell from './journal-shell.mjs';
 
-const state={entryId:null,media:[],urls:new Map(),loading:false,message:'',messageType:'',seq:0};
+const state={entryId:null,media:[],urls:new Map(),loading:false,message:'',messageType:'',seq:0,scope:'',files:[],manage:false,busy:false,pending:0};
 const ACCEPTED=new Set(['image/jpeg','image/png','image/webp','image/heic','image/heif']);
 const MAX_BYTES=25*1024*1024;
 
@@ -12,12 +13,32 @@ export function visibleMedia(items=[],showHidden=false){return (Array.isArray(it
 export function pendingMediaCount(items=[]){return (Array.isArray(items)?items:[]).filter(m=>m?.upload_state==='pending'&&!m?.deleted_at).length;}
 export function validatePhotoFile(file){if(!file)return {ok:false,reason:'沒有選到照片'};const type=String(file.type||'').toLowerCase();if(!ACCEPTED.has(type))return {ok:false,reason:'僅支援 JPEG、PNG、WebP、HEIC、HEIF'};if(Number(file.size||0)<=0)return {ok:false,reason:'照片檔案是空的'};if(Number(file.size)>MAX_BYTES)return {ok:false,reason:'單張照片不可超過 25MB'};return {ok:true,type};}
 
+function clearFiles(){for(const f of state.files)URL.revokeObjectURL(f.url);state.files=[];}
+function resetAlbum(){state.seq++;clearFiles();Object.assign(state,{entryId:null,scope:'',media:[],urls:new Map(),loading:false,manage:false,pending:0,message:'',messageType:''});}
 function section(){return document.getElementById('journalMediaSection');}
 function selectedEntryId(){return String(journalShell.snapshot().selectedEntryId||section()?.dataset?.entryId||'');}
 function statusMessage(text,type=''){state.message=String(text||'');state.messageType=type;renderSection();}
 async function status(){try{await journalBinding.init();return await journalBinding.getStatus();}catch(err){return {configured:false,authenticated:false,originMatch:false,error:err?.message||String(err)};}}
 async function hydrateUrls(items,token){const next=new Map();for(let i=0;i<items.length;i+=4){if(token!==state.seq)return;await Promise.all(items.slice(i,i+4).map(async m=>{try{next.set(m.id,await journalBinding.mediaSignedUrl(m.storage_path,900));}catch(_){next.set(m.id,'');}}));}if(token===state.seq)state.urls=next;}
-async function loadAlbum(entryId=selectedEntryId()){if(!entryId)return;const token=++state.seq;if(state.entryId!==entryId){state.media=[];state.urls=new Map();}state.entryId=entryId;state.loading=true;renderSection();try{const s=await status();if(token!==state.seq)return;if(!s.originMatch||!s.authenticated){state.media=[];state.urls=new Map();return;}const detail=await journalBinding.getEntry(entryId,{includeRevisions:false});if(token!==state.seq)return;state.media=Array.isArray(detail?.media)?detail.media:[];await hydrateUrls(visibleMedia(state.media,false),token);}catch(err){if(token===state.seq){state.message=err?.message||'讀取照片失敗。';state.messageType='error';}}finally{if(token===state.seq){state.loading=false;renderSection();}}}
+async function loadAlbum(entryId=selectedEntryId()){
+ if(!entryId)return;
+ if(state.entryId!==entryId){resetAlbum();state.entryId=entryId;}
+ const token=++state.seq;state.loading=true;renderSection();
+ try{
+  const s=await status(),scope=await journalOutbox.activeScope();if(token!==state.seq)return;
+  if(!s.originMatch||!s.authenticated||!scope){state.media=[];state.urls=new Map();state.scope='';return;}
+  if(state.scope&&state.scope!==scope){clearFiles();state.media=[];state.urls=new Map();state.manage=false;}
+  state.scope=scope;
+  state.pending=(await journalOutbox.list(scope)).filter(r=>r.entryId===entryId).reduce((n,r)=>n+r.photos.length,0);
+  if(!navigator.onLine)return;
+  const detail=await journalBinding.getEntry(entryId,{includeRevisions:false});
+  if(token!==state.seq||await journalOutbox.activeScope()!==scope)return;
+  state.media=Array.isArray(detail?.media)?detail.media:[];
+  await hydrateUrls(visibleMedia(state.media,false),token);
+  if(await journalOutbox.activeScope()!==scope&&token===state.seq){resetAlbum();return;}
+ }catch(err){if(token===state.seq){state.message='目前無法讀取雲端照片，已暫存的照片不會遺失。';state.messageType='error';}}
+ finally{if(token===state.seq){state.loading=false;renderSection();}}
+}
 export function mediaDateGroups(items=[]){
  const groups=new Map();
  for(const m of visibleMedia(items)){
@@ -53,39 +74,61 @@ function openPhoto(id){
 }
 function renderSection(){
   renderCover();const el=section();if(!el||el.dataset.entryId!==state.entryId)return;
-  const readOnly=el.dataset.readOnly==='true';
+  const readOnly=el.dataset.readOnly==='true'&&!state.manage;
   const count=visibleMedia(state.media,false).length;
-  el.innerHTML='<div class="journal-media-head"><div><h4>旅行相簿</h4><small>'+count+' 張 · 依照片欄位日期整理</small></div></div>'+
+  const previews=state.files.length?'<div class="journal-queued-previews">'+state.files.map((x,i)=>'<article><img alt="預覽照片 '+(i+1)+'" src="'+esc(x.url)+'"><button type="button" data-media-remove-file="'+i+'" aria-label="移除照片 '+(i+1)+'">×</button><small>'+esc(x.file.name)+'</small></article>').join('')+'</div>':'';
+  el.innerHTML='<div class="journal-media-head"><div><h4>旅行相簿</h4><small>'+count+' 張 · 依照片日期整理</small></div>'+(el.dataset.readOnly==='true'?'<button type="button" class="journal-secondary" data-media-manage>'+ (state.manage?'完成管理':'＋ 管理／加入照片')+'</button>':'')+'</div>'+
     (state.message?'<div class="journal-media-message '+esc(state.messageType)+'">'+esc(state.message)+'</div>':'')+
-    (readOnly?'':'<div class="journal-media-upload"><label>加入照片<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" multiple data-journal-media-files></label><button type="button" class="journal-primary" data-journal-media-upload '+(state.loading?'disabled':'')+'>'+(state.loading?'處理中…':'加入照片')+'</button></div>')+
+    (state.pending?'<div class="journal-media-message good">'+state.pending+' 張照片已在本機待同步，連線後續傳。</div>':'')+
+    (readOnly?'':'<div class="journal-media-upload"><label class="journal-photo-select">選取照片（可多選）<input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*" multiple data-journal-media-files '+(state.busy?'disabled':'')+'></label>'+previews+'<button type="button" class="journal-primary" data-journal-media-upload '+(state.busy||!state.files.length?'disabled':'')+'>'+(state.busy?'儲存中…':'加入 '+state.files.length+' 張照片')+'</button></div>')+
     (state.loading?'<div class="journal-media-empty">正在處理照片…</div>':albumCards(readOnly));
 }
-function syncFromRender(detail={}){if(!detail.open||!detail.selectedEntryId){if(state.entryId)state.seq++;state.entryId=null;state.media=[];state.urls=new Map();state.loading=false;return;}const id=String(detail.selectedEntryId);if(id!==state.entryId){state.message='';state.messageType='';loadAlbum(id).catch(()=>{});}else renderSection();}
-
-async function uploadSelected(){const id=selectedEntryId(),input=section()?.querySelector('[data-journal-media-files]'),files=[...(input?.files||[])];if(!id||!files.length)return statusMessage('請先選擇至少一張照片。','error');const s=await status();if(!s.originMatch)return statusMessage('Preview 安全模式只驗收相簿介面，不會上傳正式照片。','error');if(!s.authenticated)return statusMessage('請先登入家庭雲端，再上傳照片。','error');if(!navigator.onLine)return statusMessage('照片上傳需要網路連線；文字日誌仍可離線使用。','error');const invalid=files.map(f=>({f,v:validatePhotoFile(f)})).find(x=>!x.v.ok);if(invalid)return statusMessage(`${invalid.f.name||'照片'}：${invalid.v.reason}`,'error');state.loading=true;state.message='';renderSection();let ok=0,failed=0,order=Math.max(0,...state.media.map(m=>Number(m.sort_order)||0))+100;for(const file of files.slice(0,20)){try{const r=await journalBinding.uploadPhoto(id,file,{takenAt:safeTakenAt(file),sortOrder:order});if(r?.result?.status==='applied'||r?.result?.status==='replayed')ok++;else failed++;}catch(_){failed++;}order+=100;}if(input)input.value='';state.loading=false;await loadAlbum(id);statusMessage(failed?`已加入 ${ok} 張；${failed} 張未完成，可重新選取再試。`:`已加入 ${ok} 張照片。`,failed?'error':'good');}
+function syncFromRender(detail={}){if(!detail.open||!detail.selectedEntryId){resetAlbum();return;}const id=String(detail.selectedEntryId);if(id!==state.entryId){loadAlbum(id).catch(()=>{});}else renderSection();}
+function selectFiles(input){if(state.busy)return;const files=[...(input.files||[])];try{checkJournalPhotos([...state.files.map(x=>x.file),...files]);}catch(err){input.value='';return statusMessage(err.message,'error');}for(const file of files)state.files.push({file,url:URL.createObjectURL(file)});input.value='';state.message='';renderSection();}
+async function uploadSelected(){
+ const id=selectedEntryId(),files=state.files.map(x=>x.file);if(state.busy||!id||!files.length)return;
+ const s=await status();if(!s.originMatch)return statusMessage('Preview 安全模式只驗收相簿介面，不會上傳正式照片。','error');
+ const scope=await journalOutbox.activeScope();if(!s.authenticated||!scope||state.scope!==scope)return statusMessage('請先在原家庭帳號登入，所選照片仍在這裡。','error');
+ state.busy=true;renderSection();
+ try{
+  const jobs=await journalOutbox.list(scope),order=Math.max(0,...state.media.map(m=>Number(m.sort_order)||0),...jobs.filter(r=>r.entryId===id).flatMap(r=>r.photos.map(p=>p.sortOrder)))+100;
+  const row=await journalOutbox.enqueue({scope,entryId:id,files,sortOrder:order});clearFiles();
+  if(navigator.onLine)await journalOutbox.flush();
+  if(state.entryId!==id||await journalOutbox.activeScope()!==scope)return;
+  const left=(await journalOutbox.list(scope)).find(r=>r.key===row.key);
+  state.message=left?'照片已儲存在本機，尚有 '+left.photos.length+' 張待同步。':'已加入 '+files.length+' 張照片。';state.messageType='good';
+ }catch(err){if(state.entryId===id){state.message=err?.message||'照片暫存失敗，請重試。';state.messageType='error';}}
+ finally{state.busy=false;if(state.entryId===id)await loadAlbum(id);}
+}
 async function deleteMedia(button){
   const id=selectedEntryId(),mediaId=String(button.dataset.mediaDelete||''),version=Number(button.dataset.version);
   if(!id||!mediaId)return;
-  const s=await status();
-  if(!s.originMatch)return statusMessage('Preview 安全模式不修改正式照片。','error');
+  const s=await status(),scope=await journalOutbox.activeScope();
+  if(!s.originMatch||!scope||state.scope!==scope)return statusMessage('Preview 安全模式不修改正式照片。','error');
   if(!confirm('刪除這張照片？'))return;
   state.loading=true;renderSection();
   try{
-    const r=await journalBinding.archiveMedia(id,mediaId,version);
+    const r=await journalBinding.archiveMedia(id,mediaId,version,{expectedScope:scope});
     if(r?.status==='conflict')statusMessage('照片已被更新，請重新確認。','error');
     else statusMessage('照片已刪除。','good');
   }catch(err){statusMessage(err?.message||'刪除照片失敗。','error');}
   finally{state.loading=false;await loadAlbum(id);}
 }
 function mount(){
-  journalShell.on('rendered',syncFromRender);
-  document.addEventListener('click',ev=>{
-    const t=ev.target.closest?.('[data-journal-media-upload],[data-media-delete],[data-media-view]');
-    if(t?.matches('[data-media-view]')){openPhoto(t.dataset.mediaView);return;}
-    if(!t||section()?.dataset.readOnly==='true')return;
-    if(t.matches('[data-journal-media-upload]'))uploadSelected().catch(err=>statusMessage(err?.message||'照片上傳失敗。','error'));
-    else if(t.dataset.mediaDelete)deleteMedia(t).catch(()=>{});
-  });
-  syncFromRender(journalShell.snapshot());
+ journalShell.on('rendered',syncFromRender);
+ document.addEventListener('change',ev=>{if(ev.target.matches?.('[data-journal-media-files]'))selectFiles(ev.target);});
+ document.addEventListener('click',ev=>{
+  const t=ev.target.closest?.('[data-journal-media-upload],[data-media-delete],[data-media-view],[data-media-manage],[data-media-remove-file]');
+  if(t?.matches('[data-media-view]')){openPhoto(t.dataset.mediaView);return;}
+  if(!t||!section())return;
+  if(t.matches('[data-media-manage]')){if(state.manage&&state.files.length&&!confirm('捨棄尚未儲存的所選照片？'))return;if(state.manage)clearFiles();state.manage=!state.manage;renderSection();return;}
+  if(section().dataset.readOnly==='true'&&!state.manage)return;
+  if(t.matches('[data-media-remove-file]')){const f=state.files.splice(Number(t.dataset.mediaRemoveFile),1)[0];if(f)URL.revokeObjectURL(f.url);renderSection();}
+  else if(t.matches('[data-journal-media-upload]'))uploadSelected().catch(err=>statusMessage(err?.message||'照片上傳失敗。','error'));
+  else if(t.dataset.mediaDelete)deleteMedia(t).catch(()=>{});
+ });
+ window.addEventListener('journal-pending-changed',async ev=>{if(state.entryId&&state.scope===ev.detail.scope&&!state.busy)await loadAlbum(state.entryId);});
+ window.addEventListener('journal-scope-changed',()=>{resetAlbum();renderCover();const el=section();if(el)el.innerHTML='';});
+ syncFromRender(journalShell.snapshot());
 }
 if(typeof document!=='undefined'){if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',mount,{once:true});else mount();}

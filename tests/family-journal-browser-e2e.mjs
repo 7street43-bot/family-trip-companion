@@ -35,6 +35,7 @@ try{
  const tripRef=await a.page.evaluate(async()=>(await TwinDB.getAll('itineraries')).find(x=>x.title==='木柵一日驗收').id);
  await a.page.locator('[data-it2-day-journal]').click();
  await a.page.locator('#journalQuickForm').waitFor();
+ await a.page.getByRole('button',{name:'進階文字編輯'}).click();
  assert.equal(await a.page.locator('#journalQuickForm [name=tripRef]').inputValue(),tripRef);
  assert.equal(await a.page.locator('#journalQuickForm [name=title]').inputValue(),title);
  await a.page.locator('#journalQuickForm [name=summary]').fill('超棒的園內午餐，回程先睡一下。');
