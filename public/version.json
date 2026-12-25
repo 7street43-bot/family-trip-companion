@@ -1,7 +1,7 @@
 {
-  "version": "4.5.0-personal-v1.7",
-  "cache": "twin-trip-personal-v1.7",
+  "version": "4.5.0-personal-v1.8",
+  "cache": "twin-trip-personal-v1.8",
   "builtAt": "2026-12-25",
   "channel": "PERSONAL",
-  "previewFeature": "journal-day-cards-media-v17"
+  "previewFeature": "desktop-responsive-v18"
 }
