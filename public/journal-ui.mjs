@@ -104,7 +104,7 @@ function entryButton(e){
 function searchResultsHtml(){
   const result=state.searchQuery?state.searchResults:state.recent;
   let body='';
-  if(!state.status?.originMatch)body='<div class="journal-empty">測試版不讀取正式日誌資料。</div>';
+  if(!state.status?.originMatch)body='<div class="journal-empty">Preview 不讀正式日誌資料。</div>';
   else if(!state.status?.authenticated)body='<div class="journal-empty">登入後會顯示你的日誌。</div>';
   else if(!result.length)body=state.searchQuery?'<div class="journal-empty">找不到符合的日誌。</div>':'<div class="journal-empty">還沒有日誌。先新增第一篇。</div>';
   else body='<div class="journal-list">'+groupHistory(result).map(group=>'<section class="journal-month"><header><strong>'+esc(/^\d{4}-\d{2}$/.test(group.key)?group.key.slice(0,4)+' 年 '+Number(group.key.slice(5))+' 月':'未分類日期')+'</strong><small>'+group.items.length+' 篇</small></header>'+group.items.map(entryButton).join('')+'</section>').join('')+'</div>';
