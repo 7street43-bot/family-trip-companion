@@ -72,3 +72,18 @@
 .journal-intro-link{color:#245b48;text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
 .journal-intro-link span{font-size:12px;margin-left:3px;color:#507760;text-decoration:none;display:inline-block}
 .journal-intro-link:focus-visible{outline:2px solid #39785a;border-radius:4px;outline-offset:3px}
+
+/* v1.5: personal travel book */
+.journal-month{display:grid;gap:9px;margin-bottom:10px}.journal-month>header{display:flex;justify-content:space-between;align-items:center;padding:9px 4px 3px;color:#406951;font-size:.93rem;letter-spacing:.02em}.journal-month>header small{color:#687b6a;font-size:.8rem}.journal-month .journal-item{border:1px solid #dce4da;border-radius:15px;background:white}
+.journal-month .journal-item p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.journal-memory-hero{padding:0;overflow:hidden;border-radius:23px}.journal-memory-hero-copy{padding:21px 20px 19px}
+.journal-cover-photo[hidden]{display:none}.journal-cover-photo{height:clamp(150px,40vw,270px);background:#e0e8db}
+.journal-cover-photo .journal-cover-open{width:100%;height:100%;display:block;padding:0;border:0;background:none}
+.journal-cover-photo img{width:100%;height:100%;object-fit:cover;display:block}
+.journal-memory-content{background:#fffdf7;border-color:#e7dfcf;box-shadow:0 4px 15px #564c3610}
+.journal-memory-day{margin:12px 0 6px}
+.journal-day-head{background:#edf3e8;border-radius:10px;padding:9px 12px}
+.journal-memory-note{background:#f5ecdc;border-left:3px solid #c8a96d;font-size:.95rem;line-height:1.8}
+.journal-memory-stop{padding-bottom:13px}
+.journal-preview-photo{border:1px dashed #b4c9ba;border-radius:14px;padding:17px;text-align:center;color:#668070}
+@media(max-width:520px){.journal-memory-hero{padding:0}.journal-memory-hero-copy{padding:16px}.journal-cover-photo{height:170px}}

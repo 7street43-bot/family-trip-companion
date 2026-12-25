@@ -45,8 +45,8 @@ function candidateHtml(candidate,index) {
 function settingsBlockHtml() {
   const saved=state.defaultOrigin, s=state.search;
   return `<div class="setting-block it2-settings-origin" id="it2SettingsOriginBlock">
-    <h3>J2B｜預設出發地</h3>
-    <p>設定一次「家」，之後建立的新行程會保存真正的起點與終點。舊行程不會自動改寫；J2B-2 才會用這個位置計算道路路線。</p>
+    <h3>預設出發地</h3>
+    <p>設定一次「家」，之後建立的新行程會保存真正的起點與終點。不會自動改寫舊行程。</p>
     <div class="it2-origin-current"><div><span>目前預設</span><strong>${esc(saved?.label || '尚未設定')}</strong><small>${esc(saved?.address || '請搜尋住家地址、社區或附近地標')}</small></div></div>
     <div class="it2-origin-search-row"><input id="it2SettingsOriginQuery" value="${esc(s.query)}" placeholder="輸入住家地址、社區或附近地標" autocomplete="street-address" /><button class="btn primary" data-it2-settings-origin-search ${s.loading?'disabled':''}>${s.loading?'搜尋中…':'搜尋地址'}</button></div>
     ${s.error?`<div class="it2-smart-error">${esc(s.error)}</div>`:''}
@@ -63,7 +63,7 @@ async function injectSettingsBlock() {
   const head=modalRoot.querySelector('.modal-head');
   if(!head) return;
   modalRoot.querySelector('#it2SettingsOriginBlock')?.remove();
-  head.insertAdjacentHTML('afterend',settingsBlockHtml());
+  (document.getElementById('accountSyncBlock')||head).insertAdjacentHTML('afterend',settingsBlockHtml());
 }
 
 function refreshSettingsBlock() {
