@@ -196,7 +196,7 @@
   function syncAppTitle() {
     const title=currentAppTitle();
     if (brandTitle) brandTitle.textContent=title;
-    if (brandSubtitle) brandSubtitle.textContent=`家庭出遊小幫手 ${APP_RUNTIME_VERSION}`;
+    if (brandSubtitle) brandSubtitle.textContent="家庭出遊小幫手";
     if (brandMark) {
       const icon=String(state.settings.appIconImage||'').trim();
       brandMark.innerHTML=icon?`<img src="${esc(icon)}" alt="" />`:'🐻';
@@ -420,19 +420,29 @@
   }
 
   function renderHome() {
-    const trip=getUpcomingTrip(), today=trip?.date<=todayISO()&&(trip?.endDate||trip?.date)>=todayISO(), next=trip?.stops?.find(s=>!s.dayDone&&!s.done&&(!s.flexDate||s.flexDate>=todayISO()));
+    const trip=getUpcomingTrip(), date=todayISO(), today=trip?.date<=date&&(trip?.endDate||trip?.date)>=date;
     const modern=trip?.model==='itinerary-v2' || String(trip?.id||'').startsWith('tripv2-');
     const openAttr=trip?(modern?`data-simple-open="${esc(trip.id)}" data-simple-day="${today?'1':'0'}"`:today?`data-trip-companion="${esc(trip.id)}"`:`data-open-trip="${esc(trip.id)}"`):'';
+    const plan=trip?.flex?.planDays||[], actual=trip?.flex?.actualDays||plan;
+    const todayRows=actual.find(d=>d.date===date)?.stops||[], mainToday=todayRows.filter(s=>!s.alternative);
+    const due=mainToday.filter(s=>!['done','skipped'].includes(s.status));
+    const legacyPending=(trip?.stops||[]).filter(s=>!s.dayDone&&!s.done&&(!s.flexDate||s.flexDate>=date));
+    const next=plan.length?due[0]:legacyPending[0], following=plan.length?due[1]:legacyPending[1];
+    const primary=(plan.length?plan.flatMap(d=>d.stops).filter(s=>!s.alternative):(trip?.stops||[]));
+    const summary=primary.slice(0,3).map(s=>s.title||stopTitle(s)).filter(Boolean);
+    const days=plan.length||1, countdown=trip?.date?Math.round((Date.parse(trip.date+'T12:00:00Z')-Date.parse(date+'T12:00:00Z'))/86400000):0;
     const format=trip?.date?fmtDate(trip.date):'日期待定';
+    const pack=packProgressSummary(trip);
     return `${offlineBanner()}
-      ${trip?`<section class="simple-panel simple-today"><p class="simple-eyebrow">${today?'今天出遊':'下一趟出遊'} · ${esc(format)}</p><h1>${esc(trip.title)}</h1>
-        <p>${next?`下一站：${esc(next.title||stopTitle(next))}`:(today?'這趟的站點都完成了。':'出發前可以再調整。')}</p><button class="btn primary" ${openAttr}>${today?'開始出遊':'查看行程'}</button></section>`:'<section class="simple-intro"><h1>帶雙寶出去玩</h1><p>看到喜歡的地方先存，出門前再來勾外出包。</p></section>'}
-      <section class="simple-panel"><h2>快速收藏</h2><p>貼上景點、飯店或餐廳連結，先存下來就好。</p>
+      ${trip?`<section class="simple-panel simple-today home-trip-hero"><div class="home-trip-top"><span>${today?'今天出遊':'下一趟出遊'} · ${esc(format)}</span><span class="home-date-pill">${today?'旅途中':countdown>0?'倒數 '+countdown+' 天':'準備出發'}</span></div><h1>${esc(trip.title)}</h1><p class="home-trip-meta">${days} 天 · ${primary.length} 個主要站點</p>
+        ${today?`<div class="home-next-card"><small>現在這站</small><strong>${next?esc(next.title||stopTitle(next)):'今日主要站點已完成或略過'}</strong>${next?.time||next?.plannedTime?`<span>${esc(next.time||next.plannedTime)}</span>`:''}${following?`<div class="home-next-follow">下一站：${esc(following.title||stopTitle(following))}</div>`:''}</div>`:`<div class="home-preview"><small>行程前幾站</small><p>${summary.length?summary.map(esc).join(' → '):'還沒有安排地點'}</p></div>`}
+        <button class="btn home-trip-primary" ${openAttr}>${today?(mainToday.some(s=>['done','skipped'].includes(s.status))?'繼續出遊':'開始出遊'):'查看行程'} <span aria-hidden="true">›</span></button><button class="home-pack-link" data-view-jump="pack">外出包 · ${esc(pack)} <span>檢查該帶的東西 ›</span></button></section>`:'<section class="home-welcome"><span class="home-trip-top">一起探索 · 一起留下回憶</span><h1>下一趟去哪玩？</h1><p>先收藏喜歡的地方，或者貼上你的旅行筆記。</p><button class="btn primary" data-new-trip>＋ 建立新行程</button></section>'}
+      <section class="simple-panel home-capture"><h2>快速收藏</h2><p>貼上景點、飯店或餐廳連結，先存下來就好。</p>
         <form class="simple-inline" id="simpleCapture"><label class="simple-sr" for="simpleLink">要收藏的連結</label><input id="simpleLink" name="link" type="text" inputmode="url" autocapitalize="off" autocomplete="off" maxlength="4096" placeholder="貼上連結" required><button class="btn primary" type="submit">存下來</button></form>
         <div id="simpleCaptureStatus" role="status"></div>
       </section>
       <section class="simple-home-actions" aria-label="出遊工具">
-        <button class="simple-action" data-view-jump="pack"><strong>外出包</strong><small>${esc(packProgressSummary(trip))}・出門前勾一勾</small></button>
+        ${trip?'':`<button class="simple-action" data-view-jump="pack"><strong>外出包</strong><small>${esc(pack)}・出門前勾一勾</small></button>`}
         <button class="simple-action" data-simple-plan><strong>排個行程</strong><small>選一個想去的地方開始</small></button>
         <button class="simple-action" data-simple-journal><strong>記一篇日誌</strong><small>一句話、一張照片</small></button>
       </section>`;
@@ -3400,7 +3410,7 @@
     if (t.matches('[data-simple-all]')) {state.explore.type='';return render();}
     if (t.matches('[data-simple-filters]')) {state.explore.advanced=!state.explore.advanced;return render();}
     if (t.matches('[data-pack-simple-reset]')) return showModal('這趟重新勾選？',`<p>只清除勾選，不會刪除項目。</p><div class="hero-actions"><button class="btn" data-close-modal>取消</button><button class="btn primary" data-reset-pack>開始重勾</button></div>`);
-    if (t.matches('[data-view="home"]')) {setView('home');try{await reloadData();if(state.view==='home'&&!auxiliarySurfaceActive()&&!$('#simpleLink')?.value)render();}catch{}return;}
+    if (t.matches('[data-view="home"]')) {setView('home');try{state.itineraries=await TwinDB.getAll('itineraries');if(state.view==='home'&&!auxiliarySurfaceActive())render();}catch{}return;}
     if (t.matches('[data-view]')) return setView(t.dataset.view);
     if (t.matches('[data-view-jump]')) { state.selectedTripId=null; state.tripCompanion=false; return setView(t.dataset.viewJump); }
     if (t.matches('[data-open-entity]')) { if(ev.target.closest('[data-favorite]'))return; return setView('detail',{entityId:t.dataset.openEntity}); }
@@ -3514,6 +3524,13 @@
 
   modalRoot.addEventListener('click',ev=>{if(ev.target===modalRoot)closeModal();});
   settingsBtn.addEventListener('click',settingsModal);
+  window.addEventListener('trip-local-changed',ev=>{
+    const {trip,id}=ev.detail||{};
+    const key=trip?.id||id;if(!key)return;
+    state.itineraries=state.itineraries.filter(t=>t.id!==key);
+    if(trip)state.itineraries.push(trip);
+    if(state.view==='home'&&!auxiliarySurfaceActive())render();
+  });
   window.addEventListener('trip-cloud-synced',()=>{if($('#cloudSyncStatus'))hydrateCloudSyncSettings();});
   importInput.addEventListener('change',async()=>{const file=importInput.files?.[0];if(!file)return;try{await importJsonFile(file);}catch(err){toast(`匯入失敗：${err.message}`);}finally{importInput.value='';}});
   window.addEventListener('online',()=>{render();scheduleInboxAutomation(100);}); window.addEventListener('offline',render);

@@ -45,3 +45,18 @@
 }
 .simple-hours{display:block;width:fit-content;max-width:100%;font-size:.9rem;line-height:1.35;color:#684600;background:#fff2d2;padding:.2rem .45rem;border-radius:.4rem}
 .simple-hours.closed{color:#8b2026;background:#fce7e7}
+
+/* v1.4 travel dashboard */
+.home-trip-hero{background:linear-gradient(135deg,#214d41,#376e58);color:#fff;padding:22px;border:0;box-shadow:0 12px 28px #234c4122;border-radius:24px}
+.home-trip-top{display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:750;font-size:.84rem;color:inherit;letter-spacing:.025em}
+.home-trip-hero h1{margin:16px 0 5px;font-size:clamp(1.6rem,6vw,2.25rem);overflow-wrap:anywhere}
+.home-trip-hero .home-trip-meta{color:#dcece3;font-size:.9rem;margin:0 0 16px}
+.home-date-pill{border:1px solid #ffffff75;border-radius:999px;padding:5px 10px;white-space:nowrap}
+.home-next-card,.home-preview{background:#ffffff16;border:1px solid #ffffff30;border-radius:15px;padding:13px;margin:10px 0 14px;display:grid;gap:5px}
+.home-next-card small,.home-preview small{color:#dcece3;font-weight:650}.home-next-card strong{font-size:1.25rem;overflow-wrap:anywhere}.home-next-card>span,.home-next-follow{font-size:.9rem;color:#e3eee8}
+.home-next-follow{border-top:1px solid #ffffff35;padding-top:8px;margin-top:4px}
+.home-trip-hero .home-preview p{margin:0;color:white;overflow-wrap:anywhere;line-height:1.65}
+.home-trip-primary{background:#fff;color:#224b3d;width:100%;display:flex;justify-content:space-between;align-items:center;min-height:48px;font-weight:800}
+.home-pack-link{border:0;background:none;color:white;padding:12px 0 0;width:100%;display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;align-items:center;min-height:44px;font-weight:650;font-size:.88rem;text-align:left}.home-pack-link span{color:#dcece3;font-weight:400}
+.home-welcome{background:linear-gradient(130deg,#e0efe4,#fff5de);border:1px solid #d8e5d6;border-radius:24px;padding:23px;margin-bottom:16px;color:#24473c}.home-welcome h1{font-size:clamp(1.65rem,6vw,2.25rem);margin:12px 0 6px}.home-welcome p{margin:0 0 16px;color:#4b6659}.home-welcome .btn{min-height:48px}
+.home-trip-hero~.simple-home-actions .simple-action:first-child{grid-column:auto;background:#fff}

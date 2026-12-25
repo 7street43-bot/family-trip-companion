@@ -68,6 +68,7 @@ try{
  assert.match(await m.locator('#journalReadView').innerText(),/尚未實際到訪/);
  await m.screenshot({path:'/tmp/family-v13-mobile-preview.png'});
  await m.getByText('返回行程',{exact:false}).click();
+ await m.locator('.flex-outing-day:visible .flex-rest > summary').click();
  const skip=m.locator('.flex-stop').filter({hasText:'測試動物園'});await skip.getByRole('button',{name:'略過',exact:true}).click();
  const alt=m.locator('.flex-stop').filter({hasText:'夜市。'});await alt.getByRole('button',{name:'加入並完成'}).click();
  m.once('dialog',d=>d.accept());
@@ -127,6 +128,7 @@ try{
  await m.reload();
  await m.getByRole('button',{name:'行程',exact:true}).click();
  await m.locator('[data-it2-day-open="'+id+'"]').click();
+ await m.locator('.flex-outing-day:visible .flex-rest > summary').click();
  await m.locator('.flex-stop.skipped').waitFor();
  assert.equal(await m.locator('.flex-stop.skipped').count(),1);
  await m.evaluate(()=>navigator.serviceWorker.ready);await m.waitForFunction(()=>!!navigator.serviceWorker.controller);
