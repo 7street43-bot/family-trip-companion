@@ -87,7 +87,8 @@ function syncFromRender(detail={}){if(!detail.open||!detail.selectedEntryId){res
 function selectFiles(input){if(state.busy)return;const files=[...(input.files||[])];try{checkJournalPhotos([...state.files.map(x=>x.file),...files]);}catch(err){input.value='';return statusMessage(err.message,'error');}for(const file of files)state.files.push({file,url:URL.createObjectURL(file)});input.value='';state.message='';renderSection();}
 async function uploadSelected(){
  const id=selectedEntryId(),files=state.files.map(x=>x.file);if(state.busy||!id||!files.length)return;
- const s=await status(),scope=await journalOutbox.activeScope();if(!s.originMatch||!s.authenticated||!scope||state.scope!==scope)return statusMessage('請先在原家庭帳號登入，所選照片仍在這裡。','error');
+ const s=await status();if(!s.originMatch)return statusMessage('Preview 安全模式只驗收相簿介面，不會上傳正式照片。','error');
+ const scope=await journalOutbox.activeScope();if(!s.authenticated||!scope||state.scope!==scope)return statusMessage('請先在原家庭帳號登入，所選照片仍在這裡。','error');
  state.busy=true;renderSection();
  try{
   const jobs=await journalOutbox.list(scope),order=Math.max(0,...state.media.map(m=>Number(m.sort_order)||0),...jobs.filter(r=>r.entryId===id).flatMap(r=>r.photos.map(p=>p.sortOrder)))+100;
