@@ -364,7 +364,8 @@ async function preservePersistedScheduleIfSafe(value = {}) {
 function patchItineraryPersistence() {
   if (!window.TwinDB?.put || TwinDB.__j2cTimelinePatched) return;
   const originalPut = TwinDB.put.bind(TwinDB);
-  TwinDB.put = async (store, value) => {
+  TwinDB.put = async (store, value, options={}) => {
+    if(options.remote)return originalPut(store,value,options);
     if (store === 'itineraries' && value?.model === 'itinerary-v2') {
       if (arrangeScreen()) {
         const built = schedulePlanForSave(value);
@@ -374,14 +375,14 @@ function patchItineraryPersistence() {
             scheduleSchemaVersion: SCHEDULE_SCHEMA_VERSION,
             stops: built.nextStops,
             schedulePlan: built.schedulePlan
-          });
+          },options);
         }
         const preserved = await preservePersistedScheduleIfSafe(value);
-        if (preserved) return originalPut(store, preserved);
+        if (preserved) return originalPut(store, preserved, options);
         return originalPut(store, {
           ...value,
           scheduleSchemaVersion: null
-        });
+        },options);
       }
 
       const stored = value?.id ? await TwinDB.get('itineraries', value.id).catch(() => null) : null;
@@ -390,10 +391,10 @@ function patchItineraryPersistence() {
           ...value,
           scheduleSchemaVersion: stored.scheduleSchemaVersion,
           schedulePlan: stored.schedulePlan
-        });
+        },options);
       }
     }
-    return originalPut(store, value);
+    return originalPut(store, value, options);
   };
   TwinDB.__j2cTimelinePatched = true;
 }

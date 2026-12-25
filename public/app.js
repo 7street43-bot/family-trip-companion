@@ -26,7 +26,7 @@
     selectedEntityId: null, selectedTripId: null,
     explore: { query:'', type:'', advanced:false, themeId:'', region:'', visited:'', indoor:'', ageOnly:false, nearby:false, userPos:null, favoriteOnly:false, sort:'recommended' },
     decision: { mode:'day', context:'any', macroRegion:'all', type:'attraction', unvisitedOnly:true, favoriteOnly:false, ageOnly:false, maxKm:'', userPos:null },
-    packEdit: false, packProfile:null, packBusy:false,
+    packEdit: false, packProfile:null, packBusy:false, packOnlyPending:false, exploreReturn:null,
     undoTimer: null,
     photoSession: new Map(), photoFailures: new Map(), photoObserver: null,
     pendingPlaceMatch: null, batchPlaceRunning: false,
@@ -224,11 +224,27 @@
 
   function setView(view, opts={}) {
     state.view = view;
-    if(view==='pack'){state.packProfile=TwinPackProfiles.profileForTrip(state.settings,getUpcomingTrip());state.packEdit=false;}
+    if(view==='pack'){state.packProfile=TwinPackProfiles.profileForTrip(state.settings,getUpcomingTrip());state.packEdit=false;state.packOnlyPending=false;}
     if (opts.entityId !== undefined) state.selectedEntityId = opts.entityId;
     if (opts.tripId !== undefined) state.selectedTripId = opts.tripId;
     render();
     window.scrollTo({top:0,behavior:'instant'});
+  }
+
+  function rememberExplorePosition(id){
+    const card=[...app.querySelectorAll('[data-open-entity]')].find(n=>n.dataset.openEntity===id);
+    state.exploreReturn={id,scrollY:window.scrollY,offset:card?.getBoundingClientRect().top??null};
+  }
+  function backToExplore(){
+    const remembered=state.exploreReturn;setView('explore');
+    if(!remembered)return;
+    requestAnimationFrame(()=>{
+      if(state.view!=='explore')return;
+      const card=[...app.querySelectorAll('[data-open-entity]')].find(n=>n.dataset.openEntity===remembered.id);
+      if(card&&Number.isFinite(remembered.offset))window.scrollTo({top:Math.max(0,window.scrollY+card.getBoundingClientRect().top-remembered.offset),behavior:'instant'});
+      else window.scrollTo({top:remembered.scrollY,behavior:'instant'});
+    });
+    state.exploreReturn=null;
   }
 
   function updateChrome() {
@@ -246,7 +262,8 @@
     return e.geoGroup || e.county || e.district || e.cityRaw || REGION_LABELS[e.region] || '';
   }
   function ageBadge(e) {
-    if (e.ageNote) return `<span class="badge good">${esc(e.ageNote)}</span>`;
+    if(supportsAge(e))return `<span class="badge good">${e.toddlerAccess==='conditional'||e.toddlerFit==='partial'?'年齡符合 · 有條件':esc(e.ageNote||'年齡符合')}</span>`;
+    if(e.ageNote)return `<span class="badge">${esc(e.ageNote)}</span>`;
     return '';
   }
   function typeBadge(e) { return `<span class="badge">${TYPE_LABELS[e.entityType]||'其他'}</span>`; }
@@ -430,9 +447,16 @@
   function placeName(p){return p?.name||p?.displayName||'';}
   function placeMapsUrl(p){
     if(!p)return '';
-    if(p.googleMapsUrl)return p.googleMapsUrl;
-    if(Number.isFinite(p.latitude)&&Number.isFinite(p.longitude))return `https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}`;
+    if(typeof p.googleMapsUrl==='string'&&/^https:\/\/[^\s]+$/i.test(p.googleMapsUrl))return p.googleMapsUrl;
+    if(Number.isFinite(p.latitude)&&Number.isFinite(p.longitude)&&Math.abs(p.latitude)<=90&&Math.abs(p.longitude)<=180&&!(p.latitude===0&&p.longitude===0))return `https://www.google.com/maps/search/?api=1&query=${p.latitude},${p.longitude}`;
     return '';
+  }
+  function collectionMapAction(e){
+    const exact=placeMapsUrl(e);
+    if(exact){const hasCoordinate=Number.isFinite(e.latitude)&&Number.isFinite(e.longitude)&&Math.abs(e.latitude)<=90&&Math.abs(e.longitude)<=180&&!(e.latitude===0&&e.longitude===0);return {url:hasCoordinate?'https://www.google.com/maps/dir/?api=1&destination='+encodeURIComponent(e.latitude+','+e.longitude):exact,openUrl:exact,label:hasCoordinate?'導航前往':'開啟地圖',exact:true};}
+    if(!e||!['attraction','hotel','restaurant'].includes(e.entityType)||isCollectionEntity(e)||!String(e.name||'').trim())return {url:'',label:'尚無地圖',exact:false};
+    const query=[e.name,e.address||[e.county,e.district].filter(Boolean).join(' ')||entityLocation(e)].filter(Boolean).join(' ');
+    return {url:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query),label:'搜尋地圖',exact:false};
   }
   function stopTitle(s) {
     if (s.entityId) return getEntity(s.entityId)?.name || s.customTitle || '已移除項目';
@@ -1403,9 +1427,16 @@
 
   function currentAgeMonths() { return ageMonthsFromBirthdate(state.settings.childBirthdate); }
   function supportsAge(e) {
-    const age=currentAgeMonths(); if (!Number.isFinite(age) || !Number.isFinite(e.minAgeMonths)) return false;
-    if (age < e.minAgeMonths) return false;
-    if (Number.isFinite(e.maxAgeMonths) && age > e.maxAgeMonths) return false;
+    const age=currentAgeMonths();if(!Number.isFinite(age)||!e||e.decisionEligible===false)return false;
+    if(e.toddlerFit==='older'||e.toddlerAccess==='restricted')return false;
+    const conflict=e.decisionEvidenceConflicts||{};
+    if(conflict.decisionAgeNote||conflict.decisionMinAgeMonths||conflict.decisionMaxAgeMonths||conflict.toddlerAccess)return false;
+    // Use the already researched structured decision rule first, not the
+    // legacy free-text age field. Never infer a range from an unknown bound.
+    const known=['A','B'].includes(e.decisionConfidence)&&!!e.decisionMetadataVersion&&Number.isFinite(e.decisionMinAgeMonths);
+    const min=known?e.decisionMinAgeMonths:e.minAgeMonths,max=known?e.decisionMaxAgeMonths:e.maxAgeMonths;
+    if(!Number.isFinite(min)||age<min)return false;
+    if(Number.isFinite(max)&&age>max)return false;
     return true;
   }
 
@@ -1645,8 +1676,8 @@
     const e=getEntity(state.selectedEntityId);
     if (!e) return `<div class="empty-state"><h3>找不到這筆資料</h3><button class="btn" data-back-explore>返回探索</button></div>`;
     if(e.captureStatus==='inbox') return `<div class="empty-state"><div class="empty-icon">📥</div><h3>這筆還在待整理</h3><p>${esc(e.sourcePlatform||'來源')} 收藏尚未完成名稱與資料確認。</p><button class="btn primary" data-inbox-resolve="${esc(e.id)}">查看自動整理</button></div>`;
-    const loc=entityLocation(e), hasNav=!!e.googleMapsUrl || (Number.isFinite(e.latitude)&&Number.isFinite(e.longitude));
-    const navUrl=e.googleMapsUrl || (hasNav?`https://www.google.com/maps/search/?api=1&query=${e.latitude},${e.longitude}`:'');
+    const loc=entityLocation(e),map=collectionMapAction(e),navUrl=map.url,hasNav=!!navUrl;
+    const geoEvidence=e.geoEvidence&&e.geoEvidence.latitude===e.latitude&&e.geoEvidence.longitude===e.longitude&&/^https:\/\//.test(e.geoEvidence.url||'')?e.geoEvidence:null;
     const familyTags=(e.familyTags||[]).map(k=>FAMILY_TAGS[k]||k);
     return `<div class="detail-page">
       <div class="detail-topbar"><div class="left"><button class="icon-btn" data-back-explore aria-label="返回">‹</button></div><div class="right"><button class="heart-btn ${e.favorite?'on':''}" data-favorite="${esc(e.id)}">${e.favorite?'♥':'♡'}</button><button class="icon-btn" data-edit-entity="${esc(e.id)}" aria-label="編輯">✎</button></div></div>
@@ -1658,12 +1689,12 @@
       ${e.note?`<div class="info-box"><h3>備註</h3><p>${esc(e.note)}</p></div>`:''}
       ${decisionMetadataInfo(e)}
       ${(Number.isFinite(e.familyRating)||familyTags.length||e.familyNote)?`<div class="info-box family-box"><h3>我家實測</h3>${Number.isFinite(e.familyRating)?`<p><strong>${e.familyRating} / 5 ★</strong>${e.revisitIntent?`・${e.revisitIntent==='yes'?'會再去':e.revisitIntent==='maybe'?'看情況':'不會再去'}`:''}</p>`:''}${familyTags.length?`<div class="family-tags">${familyTags.map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:''}${e.familyNote?`<p style="margin-top:10px">${esc(e.familyNote)}</p>`:''}</div>`:''}
-      ${(e.address||e.googleMapsUrl)?`<div class="info-box"><h3>位置</h3><p>${esc(e.address||'已儲存地圖連結')}</p>${e.googleMapsUrl?`<div class="detail-links" style="margin-top:10px"><a class="detail-link" href="${esc(e.googleMapsUrl)}" target="_blank" rel="noopener">開啟地圖</a></div>`:''}</div>`:''}
+      ${(e.address||map.url)?`<div class="info-box"><h3>位置</h3><p>${esc(e.address||(map.exact?'已儲存地圖連結':'尚未核實門牌或座標'))}</p>${map.url?`<div class="detail-links" style="margin-top:10px"><a class="detail-link" href="${esc(map.openUrl||map.url)}" target="_blank" rel="noopener noreferrer">${map.exact?'開啟地圖':'搜尋地圖（請確認地點）'}</a></div>`:''}${geoEvidence?`<small class="helper">位置來源：<a href="${esc(geoEvidence.url)}" target="_blank" rel="noopener noreferrer">${esc(geoEvidence.provider||'公開資料')}</a></small>`:''}</div>`:''}
       ${(e.sourceUrls||[]).length?`<div class="info-box"><h3>來源連結</h3><div class="detail-links">${e.sourceUrls.map((u,i)=>`<a class="detail-link" href="${esc(u)}" target="_blank" rel="noopener">${esc(e.sourcePlatform||'來源')} ${i+1}</a>`).join('')}</div></div>`:''}
       <div class="info-box companion-intel"><h3>帶雙寶出遊判斷</h3>${frictionHtml(e)}${preferenceHtml(e)}</div>
       <div class="info-box"><h3>規劃工具</h3><div class="detail-tool-grid"><button class="btn" data-family-review="${esc(e.id)}">我家實測</button><button class="btn" data-simple-plan-entity="${esc(e.id)}">用這裡排行程</button><button class="btn" data-source-manager-id="${esc(e.id)}">圖片／地點來源</button></div></div>
       <div class="info-box"><h3>網路封面</h3><p>${e.coverImage?'使用自己的照片。':e.sourceCoverUrl?'優先使用來源網址的封面。':e.googlePlaceId?'使用 Google Places 備援。':'尚未找到網路封面。'}</p><button class="btn small" data-refresh-place="${esc(e.id)}">重新抓取封面</button></div>
-      <div class="detail-cta"><button class="btn" data-add-to-trip="${esc(e.id)}">加入行程</button><button class="btn primary" data-nav-url="${esc(navUrl)}" ${hasNav?'':'disabled'}>導航前往</button></div>
+      <div class="detail-cta"><button class="btn" data-add-to-trip="${esc(e.id)}">加入行程</button><button class="btn primary" data-nav-url="${esc(navUrl)}" ${hasNav?'':'disabled'}>${esc(map.label)}</button></div>
     </div>`;
   }
 
@@ -1804,14 +1835,15 @@
   function packCheckedMap() { return Object.fromEntries(state.packState.map(x=>[x.itemId,!!x.checked])); }
   function renderPack() {
     const id=currentPackId(),checkedMap=packCheckedMap(),trip=getUpcomingTrip(),p=profileProgress(id,trip),rows=p.rows;
-    const assigned=TwinPackProfiles.profileForTrip(state.settings,trip),cats=[...new Set(rows.map(x=>x.cat||'其他'))];
+    const assigned=TwinPackProfiles.profileForTrip(state.settings,trip),onlyPending=state.packOnlyPending&&!state.packEdit&&!p.stale,visible=onlyPending?rows.filter(x=>!checkedMap[x.id]):rows,cats=[...new Set(visible.map(x=>x.cat||'其他'))];
     return `${offlineBanner()}<div class="page-title-row"><div><h1 class="page-title">外出包</h1><p class="page-subtitle">依旅行型態，帶對需要的物品。</p></div><button class="btn soft" data-pack-edit>${state.packEdit?'完成編輯':'編輯清單'}</button></div>
       <div class="pack-profile-panel"><div class="pack-profile-tabs" aria-label="外出包清單">${packProfiles().map(profile=>`<button class="btn ${id===profile.id?'primary':'soft'}" aria-pressed="${id===profile.id}" data-pack-profile="${esc(profile.id)}">${esc(profile.name)}</button>`).join('')}<button class="btn soft" data-pack-new-profile>＋ 新增清單</button></div>
-      <div class="pack-profile-caption">${state.packEdit?`<button class="btn small" data-pack-rename-profile>修改清單名稱</button>`:''}${trip?`<span>${id===assigned?'本趟使用此清單':'正在查看另一份清單'} · ${esc(trip.title)}</span>${id!==assigned?`<button class="btn small primary" data-pack-assign>套用本趟</button>`:''}`:'<span>各清單的項目及勾選相互獨立</span>'}</div></div>
+      <div class="pack-profile-caption">${state.packEdit?`<button class="btn small" data-pack-rename-profile>修改清單名稱</button>${![TwinPackProfiles.DAY,TwinPackProfiles.MULTI].includes(id)?'<button class="btn small danger" data-pack-delete-profile>刪除自訂清單</button>':''}`:''}${trip?`<span>${id===assigned?'本趟使用此清單':'正在查看另一份清單'} · ${esc(trip.title)}</span>${id!==assigned?`<button class="btn small primary" data-pack-assign>套用本趟</button>`:''}`:'<span>各清單的項目及勾選相互獨立</span>'}</div></div>
       ${p.stale?`<div class="pack-context-warning"><div><strong>勾選來自之前的旅程</strong><small>你可以沿用，或只重置這份清單。</small></div><div><button class="btn small" data-pack-adopt="${esc(trip?.id||'')}">沿用勾選</button><button class="btn primary small" data-pack-reset-for-trip="${esc(trip?.id||'')}">重新準備</button></div></div>`:''}
       <div class="pack-progress pack-profile-progress"><div><strong>${p.stale?'待確認':`已確認 ${p.done}／${p.total}`}</strong><button class="btn small" data-pack-simple-reset>重新勾選</button></div><div class="progress-line"><span style="width:${p.pct}%"></span></div><div class="helper">${p.pct}%${p.done===p.total&&p.total?'・都準備好了':''} · ${esc(packDisplayName(id))}</div></div>
-      ${cats.map(cat=>`<section class="pack-group"><div class="pack-group-title">${esc(cat)}（${rows.filter(x=>x.cat===cat&&checkedMap[x.id]).length}/${rows.filter(x=>x.cat===cat).length}）</div><div class="pack-list" data-pack-group="${esc(cat)}">${rows.filter(x=>x.cat===cat).map(item=>packRow(item,checkedMap[item.id],p.stale)).join('')}</div></section>`).join('')}
-      ${!rows.length?'<div class="empty-state">這份清單還沒有項目，新增你想帶的東西吧！</div>':''}
+      ${!state.packEdit&&!p.stale?`<div class="pack-view-filter"><button class="chip ${!onlyPending?'primary-active':''}" data-pack-only="all" aria-pressed="${!onlyPending}">全部 ${p.total}</button><button class="chip ${onlyPending?'primary-active':''}" data-pack-only="pending" aria-pressed="${onlyPending}">尚未準備 ${p.total-p.done}</button></div>`:''}
+      ${cats.map(cat=>`<section class="pack-group"><div class="pack-group-title">${esc(cat)}（${rows.filter(x=>x.cat===cat&&checkedMap[x.id]).length}/${rows.filter(x=>x.cat===cat).length}）</div><div class="pack-list" data-pack-group="${esc(cat)}">${visible.filter(x=>x.cat===cat).map(item=>packRow(item,checkedMap[item.id],p.stale)).join('')}</div></section>`).join('')}
+      ${!rows.length?'<div class="empty-state">這份清單還沒有項目，新增你想帶的東西吧！</div>':onlyPending&&!visible.length?'<div class="empty-state"><h3>全部準備好了！</h3><button class="btn" data-pack-only="all">查看完整清單</button></div>':''}
       <div class="section"><button class="btn primary full" data-add-pack>＋ 新增項目</button></div>`;
   }
   function packRow(item, checked, stale=false) {
@@ -1933,7 +1965,7 @@
         id:v.id||uuid(nextType), entityType:nextType, name:nextName, region:String(fd.get('region')), cityRaw:(manualCounty||manualDistrict)?`${manualCounty}${manualDistrict}`:legacyRaw,
         ageNote:manualAgeNote, minAgeMonths:parsed.minAgeMonths, maxAgeMonths:parsed.maxAgeMonths,
         note:String(fd.get('note')).trim(), sourceUrls:source?[source]:[], originalUrl:source,
-        googleMapsUrl:manualMap, indoor:manualIndoor, visited:fd.get('visited')==='yes',
+        googleMapsUrl:manualMap,geoEvidence:identityChanged||manualMap!==String(v.googleMapsUrl||'')||manualCounty!==canonicalCounty(v.county||'')||manualDistrict!==String(v.district||'')?null:(v.geoEvidence||null), indoor:manualIndoor, visited:fd.get('visited')==='yes',
         favorite:v.favorite||false, captureStatus:'ready', captureAutoStatus:v.captureStatus==='inbox'?'confirmed':(v.captureAutoStatus||''), captureCandidates:[], sourcePlatform:sourceChanged?sourcePlatformFromUrl(source):(v.sourcePlatform||sourcePlatformFromUrl(source)), familyRating:Number.isFinite(v.familyRating)?v.familyRating:null,revisitIntent:v.revisitIntent||'',familyTags:v.familyTags||[],familyNote:v.familyNote||'',familyReviewedAt:v.familyReviewedAt||'', coverImage:cover, images:v.images||[], imageSource:cover?'user-local':(sourceChanged?'':(v.sourceCoverUrl?'source-url':(v.googlePlaceId?'google-places':''))), imageUpdatedAt:cover?new Date().toISOString():(v.imageUpdatedAt||''), updatedAt:new Date().toISOString(), createdAt:v.createdAt||new Date().toISOString(),
         county:manualCounty||((identityChanged)?'':(v.county||'')),district:manualDistrict||((identityChanged)?'':(v.district||'')),address:prefill?String(fd.get('manualAddress')||'').trim():(identityChanged?'':(v.address||'')),latitude:identityChanged?null:(v.latitude??null),longitude:identityChanged?null:(v.longitude??null),tags:v.tags||[],
         sourceCoverUrl:sourceChanged?'':(v.sourceCoverUrl||''), sourceCoverStatus:sourceChanged?'':(v.sourceCoverStatus||''), sourceCoverMethod:sourceChanged?'':(v.sourceCoverMethod||''), sourceCoverDomain:sourceChanged?'':(v.sourceCoverDomain||''), sourceCoverPageUrl:sourceChanged?'':(v.sourceCoverPageUrl||''),
@@ -3351,7 +3383,11 @@
     if(!status?.authenticated)return '尚未登入，可繼續使用這台裝置上的資料。';
     const email=esc(status.user?.email||'已登入');
     const when=status.lastSyncAt?autoGateLocalTime(status.lastSyncAt):'尚未同步';
-    return `<strong>${email}</strong><br><small>最後同步：${esc(when)}</small>`;
+    const conflict=(status.conflicts||[]).length>0||/conflict/i.test(String(status.error||''));
+    const msg=conflict?'有同步衝突，兩方資料均保留；其他項目仍可同步。':status.syncing?'同步中…':status.error?'同步未完成，資料仍保存在這台裝置，可稍後重試。':status.pending?'已存本機，等待同步。':'沒有待同步的本機變更。';
+    const names=(status.conflicts||[]).slice(0,3).map(c=>c.store==='entities'?getEntity(c.id)?.name||'收藏項目':c.store==='itineraries'?state.itineraries.find(t=>t.id===c.id)?.title||'行程':c.store==='packItems'||c.store==='packState'?'外出包項目':'設定或外出包清單');
+    const affected=names.length?`<small>需核對：${esc(names.join('、'))}${status.conflicts.length>3?' 等 '+status.conflicts.length+' 筆':''}</small>`:'';
+    return `<strong>${email}</strong><br><small>最後完整同步：${esc(when)}</small><p class="sync-account-message ${conflict||status.error?'sync-account-warn':''}">${esc(msg)}</p>${affected}`;
   }
 
   async function hydrateCloudSyncSettings(){
@@ -3371,6 +3407,23 @@
       if(passwordSetup)passwordSetup.hidden=!(status.configured&&status.originMatch!==false&&status.authenticated);
       if(gate)gate.style.display=status.configured?'':'none';
     }catch(err){root.innerHTML=`<strong>雲端同步：</strong>檢查失敗<br><small>${esc(err.message||String(err))}</small>`;}
+  }
+
+  async function refreshAfterCloudResult(result,{force=false}={}){
+    if(!force&&!result?.pulled&&!result?.conflicts?.length)return;
+    const y=state.view==='explore'?window.scrollY:0;
+    await reloadData({runMigrations:false});
+    if(!auxiliarySurfaceActive()&&modalRoot.hidden&&!(state.view==='explore'&&document.activeElement===$('#exploreSearch'))){
+      render();if(state.view==='explore')requestAnimationFrame(()=>window.scrollTo({top:y,behavior:'instant'}));
+    }
+    if($('#cloudSyncStatus'))hydrateCloudSyncSettings();
+  }
+  let cloudRefreshTimer;
+  function queueCloudRefresh(){
+    clearTimeout(cloudRefreshTimer);cloudRefreshTimer=setTimeout(async()=>{
+      try{const r=await cloudSyncAndRefresh();if(r?.status==='busy')queueCloudRefresh();}
+      catch(err){console.warn('Cloud sync refresh:',err);}
+    },600);
   }
 
   async function cloudSyncAndRefresh(){
@@ -3448,8 +3501,8 @@
     if (t.matches('[data-view="home"]')) {setView('home');try{state.itineraries=await TwinDB.getAll('itineraries');if(state.view==='home'&&!auxiliarySurfaceActive())render();}catch{}return;}
     if (t.matches('[data-view]')) return setView(t.dataset.view);
     if (t.matches('[data-view-jump]')) { state.selectedTripId=null; state.tripCompanion=false; return setView(t.dataset.viewJump); }
-    if (t.matches('[data-open-entity]')) { if(ev.target.closest('[data-favorite]'))return; return setView('detail',{entityId:t.dataset.openEntity}); }
-    if (t.matches('[data-back-explore]')) return setView('explore');
+    if (t.matches('[data-open-entity]')) { if(ev.target.closest('[data-favorite]'))return; if(state.view==='explore')rememberExplorePosition(t.dataset.openEntity);return setView('detail',{entityId:t.dataset.openEntity}); }
+    if (t.matches('[data-back-explore]')) return backToExplore();
     if (t.matches('[data-open-trip]')) { const candidate=state.itineraries.find(x=>x.id===t.dataset.openTrip); if(candidate?.model==='itinerary-v2'&&window.TwinItineraryV2)return enterSimpleTrip(()=>window.TwinItineraryV2.openTrip(candidate.id)); state.selectedTripId=t.dataset.openTrip; state.tripCompanion=false; return setView('trips',{tripId:t.dataset.openTrip}); }
     if (t.matches('[data-open-trip-normal]')) { state.selectedTripId=t.dataset.openTripNormal; state.tripCompanion=false; return setView('trips',{tripId:t.dataset.openTripNormal}); }
     if (t.matches('[data-trip-companion]')) { state.selectedTripId=t.dataset.tripCompanion; state.tripCompanion=true; return setView('trips',{tripId:t.dataset.tripCompanion}); }
@@ -3482,7 +3535,13 @@
     if (t.matches('[data-trip-quick-entity]')) { return quickAddEntityToTrip(t.dataset.tripId,t.dataset.tripQuickEntity); }
     if (t.matches('[data-trip-quick-simple]')) { return quickAddSimpleStop(t.dataset.tripId,t.dataset.tripQuickSimple); }
     if (t.matches('[data-reschedule-trip]')) { let trip=state.itineraries.find(x=>x.id===t.dataset.rescheduleTrip);if(!trip)return;trip=applyTripAutoTimeline(trip,{force:true});await TwinDB.put('itineraries',trip);await reloadData();render();toast('已依目前順序重新排時間；手動鎖定的時間會保留');return; }
-    if(t.matches('[data-pack-profile]')){state.packProfile=t.dataset.packProfile;state.packEdit=false;return render();}
+    if(t.matches('[data-pack-profile]')){state.packProfile=t.dataset.packProfile;state.packEdit=false;state.packOnlyPending=false;return render();}
+    if(t.matches('[data-pack-only]')){state.packOnlyPending=t.dataset.packOnly==='pending';return render();}
+    if(t.matches('[data-pack-delete-profile]')){
+      const id=currentPackId();if([TwinPackProfiles.DAY,TwinPackProfiles.MULTI].includes(id))return;
+      return showModal('刪除「'+packDisplayName(id)+'」？','<p>只刪除這份自訂清單及其勾選，不影響其他清單；若已套用至行程，會先保留。</p><div class="form-actions"><button class="btn" data-close-modal>取消</button><button class="btn danger" data-confirm-pack-delete="'+esc(id)+'">確認刪除清單</button></div>');
+    }
+    if(t.matches('[data-confirm-pack-delete]')){const id=t.dataset.confirmPackDelete;await withPackChange(async()=>{const result=await TwinDB.deleteCustomPackProfile(id);closeModal();if(result.status==='assigned'){toast('此清單已套用至行程，請先改用其他清單再刪除。','',null,6000);return;}state.packEdit=false;state.packOnlyPending=false;state.packProfile=TwinPackProfiles.profileForTrip(state.settings,getUpcomingTrip());await finishPack('已刪除自訂清單，其他清單不變');});return;}
     if(t.matches('[data-pack-new-profile]'))return packProfileForm(false);
     if(t.matches('[data-pack-rename-profile]'))return packProfileForm(true);
     if(t.matches('[data-pack-assign]')){const trip=getUpcomingTrip(),id=currentPackId();if(trip)await withPackChange(async()=>{await TwinDB.put('settings',{key:TwinPackProfiles.tripKey(trip.id),value:id});await finishPack('已套用這趟旅程');});return;}
@@ -3546,7 +3605,7 @@
     if (t.matches('[data-delete-pack]')) {const id=currentPackId();const item=selectedPackItems(id).find(x=>x.id===t.dataset.deletePack);if(!item)return;await withPackChange(async()=>{await ensurePackMaterialized(id);const existing=await readPackRecord(id,item.id),ps=await readPackRecord(id,item.id,true);if(!existing)return;await removePackRecord(id,item.id);await removePackRecord(id,item.id,true);await finishPack();toast('已刪除','復原',async()=>{await putPackItems(id,[existing]);if(ps)await TwinDB.writePackChecks([ps],null,id);await finishPack('已復原');},5000);});return;}
     if(t.matches('[data-reset-pack]')){await withPackChange(()=>resetSelectedPack(getUpcomingTrip()?.id||''));return;}
     if (t.matches('[data-cloud-login]')) { toast('登入功能尚未載入，請重新整理 App 後再試。');return; }
-    if (t.matches('[data-cloud-sync]')) { try{const r=await cloudSyncAndRefresh();settingsModal();toast(r.status==='busy'?'同步正在進行，請稍候。':`同步完成｜下載 ${r.pulled||0} 筆、上傳 ${r.pushed||0} 筆、刪除同步 ${r.deleted||0} 筆`);}catch(err){toast(`同步停止：${err.message||err}`,'',null,9000);}return; }
+    if (t.matches('[data-cloud-sync]')) { try{const r=await cloudSyncAndRefresh();settingsModal();toast(r.status==='busy'?'同步正在進行，請稍候。':`同步完成｜下載 ${r.pulled||0} 筆、上傳 ${r.pushed||0} 筆、刪除同步 ${r.deleted||0} 筆`);}catch(err){hydrateCloudSyncSettings();toast(/conflict/i.test(String(err))?'部分資料同步衝突，兩方版本保留；其他資料已接續處理。':'同步未完成，資料仍保留本機，稍後可再試。','',null,9000);}return; }
     if (t.matches('[data-cloud-gate]')) { try{const rows=await TwinCloudSync.cloudGate();const fail=rows.some(x=>x.status==='FAIL'),wait=rows.some(x=>x.status==='WAIT');showModal('V4.5 Cloud Sync Gate',`<div class="setting-block acceptance-gate ${fail?'fail':wait?'':'pass'}"><h3>${fail?'CLOUD GATE FAIL':wait?'CLOUD GATE WAIT':'CLOUD GATE PASS'}</h3>${rows.map(x=>`<p><strong>${esc(x.id)}</strong>｜${esc(x.status)}｜${esc(x.detail||'')}</p>`).join('')}</div>`);}catch(err){toast(`Cloud Gate 失敗：${err.message||err}`,'',null,8000);}return; }
     if (t.matches('[data-cloud-signout]')) { try{await TwinCloudSync.signOut();settingsModal();toast('已登出 Cloud Sync');}catch(err){toast(`登出失敗：${err.message||err}`);}return; }
     if (t.matches('[data-export-json]')) { closeModal(); return exportJson(); }
@@ -3572,7 +3631,8 @@
     if(trip)state.itineraries.push(trip);
     if(state.view==='home'&&!auxiliarySurfaceActive())render();
   });
-  window.addEventListener('trip-cloud-synced',()=>{
+  window.addEventListener('trip-cloud-synced',ev=>{
+    if(ev.detail?.pulled&&!ev.detail.alreadyRefreshed){void refreshAfterCloudResult(ev.detail).catch(()=>{});return;}
     if($('#cloudSyncStatus'))hydrateCloudSyncSettings();
     if(state.view==='pack'&&!state.packBusy&&modalRoot.hidden&&!auxiliarySurfaceActive()) {
       void Promise.all([TwinDB.getAll('packItems'),TwinDB.getAll('packState'),TwinDB.getAll('settings')]).then(([items,checks,settings])=>{

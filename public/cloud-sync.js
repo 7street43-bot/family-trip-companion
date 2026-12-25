@@ -12,7 +12,7 @@
     subscription: null,
     syncing: false,
     lastSyncAt: null,
-    lastError: null
+    lastError: null, conflicts: []
   };
 
   const CLIENT_MODULE = 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
@@ -88,8 +88,11 @@
     if (!status.configured) return { configured:false, authenticated:false, workspaceId:null };
     const c = await client();
     const { data } = await c.auth.getSession();
+    const meta=await loadMeta();
+    const pending=!!(await TwinDB.pendingSyncToken?.());
     return {
       configured:true,
+      pending, conflicts:meta.conflicts||STATE.conflicts||[],
       authenticated:!!data?.session,
       user:data?.session?.user || null,
       workspaceId:STATE.workspaceId,
@@ -464,14 +467,15 @@
     return meta;
   }
 
-  async function saveMeta(meta) {
+  async function saveMeta(meta,{complete=true}={}) {
     meta.cursor = Number(meta.cursor)||0;
     meta.workspaceId = STATE.workspaceId || meta.workspaceId || null;
     meta.userId = STATE.userId || meta.userId || null;
-    meta.lastSyncAt = new Date().toISOString();
+    meta.lastAttemptAt = new Date().toISOString();
+    if(complete)meta.lastSyncAt=meta.lastAttemptAt;
     STATE.lastChangeSeq = Math.max(STATE.lastChangeSeq, meta.cursor);
-    STATE.lastSyncAt = meta.lastSyncAt;
-    await TwinDB.put('meta', { key:META_KEY, value:meta, savedAt:meta.lastSyncAt });
+    STATE.lastSyncAt = meta.lastSyncAt||null;
+    await TwinDB.put('meta', { key:META_KEY, value:meta, savedAt:meta.lastAttemptAt });
   }
 
   async function localRows() {
@@ -481,7 +485,9 @@
   }
 
   async function clearLocalSyncStores() {
-    for (const store of LOCAL_STORES) await TwinDB.replaceStore(store, []);
+    const pending=await TwinDB.pendingSyncToken?.();
+    for (const store of LOCAL_STORES) await TwinDB.replaceStore(store, [],{remote:true});
+    if(pending)await TwinDB.clearSyncDirty?.(pending);
   }
 
   async function backupLocal(key) {
@@ -510,6 +516,7 @@
       STATE.workspaceId = null;
       STATE.lastChangeSeq = 0;
       STATE.lastSyncAt = null;
+      STATE.conflicts=[];STATE.lastError=null;
       STATE.userId = uid;
       const reset = {
         cursor:0,
@@ -542,36 +549,23 @@
       meta.cursor=Math.max(Number(meta.cursor)||0,Number(row.change_seq)||0);
       return;
     }
-    const local = await TwinDB.get(store, id).catch(()=>null);
+    const local = await TwinDB.get(store, id);
     const localHash = local ? await digest(local) : null;
     const knownHash = m.hash || null;
-    const localChanged = knownHash !== null && localHash !== knownHash;
-
-    if (localChanged && Number(row.version||0) > Number(m.version||0)) {
+    const remoteHash=row.deleted_at?null:await digest(row.payload);
+    const localChanged=(Number(m.version)>0&&localHash!==knownHash)||(!m.version&&meta.initialized&&!!local);
+    // If the server already holds exactly the same bytes, this is an
+    // acknowledgement (e.g. a prior request succeeded before disconnect).
+    if(localChanged&&localHash!==remoteHash&&Number(row.version||0)>Number(m.version||0))
       throw new Error(`cloud_sync_conflict:${store}:${id}`);
+    if(!row.deleted_at&&(!row.payload||typeof row.payload!=='object'))throw new Error(`cloud_payload_invalid:${store}:${id}`);
+    if(localHash!==remoteHash){
+      if(TwinDB.applyRemote){
+        if(!await TwinDB.applyRemote(store,id,local,row.payload,!!row.deleted_at))throw new Error(`cloud_sync_conflict:${store}:${id}`);
+      }else if(row.deleted_at){if(local)await TwinDB.remove(store,id,{remote:true});}
+      else await TwinDB.put(store,row.payload,{remote:true});
     }
-
-    if (row.deleted_at) {
-      if (local) await TwinDB.remove(store,id);
-      meta.records[key] = {
-        version:Number(row.version)||0,
-        hash:null,
-        deleted:true,
-        changeSeq:Number(row.change_seq)||0,
-        updatedAt:row.updated_at||null
-      };
-    } else {
-      const payload = row.payload;
-      if (!payload || typeof payload !== 'object') throw new Error(`cloud_payload_invalid:${store}:${id}`);
-      await TwinDB.put(store,payload);
-      meta.records[key] = {
-        version:Number(row.version)||0,
-        hash:await digest(payload),
-        deleted:false,
-        changeSeq:Number(row.change_seq)||0,
-        updatedAt:row.updated_at||null
-      };
-    }
+    meta.records[key]={version:Number(row.version)||0,hash:remoteHash,deleted:!!row.deleted_at,changeSeq:Number(row.change_seq)||0,updatedAt:row.updated_at||null};
     meta.cursor = Math.max(Number(meta.cursor)||0, Number(row.change_seq)||0);
   }
 
@@ -621,6 +615,7 @@
     return { initialized:true, remoteWasEmpty:!remote.length, pulled, pushed, workspaceId };
   }
 
+  function emitSync(detail){if(window.dispatchEvent&&typeof CustomEvent!=='undefined')window.dispatchEvent(new CustomEvent('twin-cloud-sync-result',{detail}));}
   async function syncNow() {
     if (STATE.syncing) return { status:'busy' };
     STATE.syncing=true; STATE.lastError=null;
@@ -628,47 +623,61 @@
       const { session } = await requireSession();
       await enforceAccountBoundary(session.user);
       STATE.workspaceId = STATE.workspaceId || await ensureWorkspace();
+      const dirtyToken=await TwinDB.pendingSyncToken?.();
       let meta=await loadMeta();
       if(!meta.initialized) await bootstrap();
       meta=await loadMeta();
       let pulled=0,pushed=0,deleted=0;
-      // Advance the pull cursor only over rows actually observed, never over our write acknowledgements.
-
-      const remote=await pullComplete(meta.cursor);
-      for(const row of remote){await applyRemoteRow(row,meta);pulled++;}
-
-      const rows=await localRows();
-      const present=new Set();
+      const conflicts=new Map(),startCursor=Number(meta.cursor)||0;
+      let earliestConflict=Infinity;
+      const remember=(store,id,kind,seq=null)=>{
+        conflicts.set(metaKey(store,id),{store,id,kind});
+        if(Number.isFinite(seq)&&seq>startCursor)earliestConflict=Math.min(earliestConflict,seq);
+      };
+      // Retain the first conflicted pull in the cursor window, while processing
+      // all unrelated rows. A later retry can never skip the conflicted row.
+      const remote=await pullComplete(startCursor);
+      for(const row of remote){
+        try{await applyRemoteRow(row,meta);pulled++;}
+        catch(err){if(!String(err?.message||err).startsWith('cloud_sync_conflict:'))throw err;remember(String(row.store_name),String(row.record_id),'pull',Number(row.change_seq));}
+      }
+      const rows=await localRows(),present=new Set();
       for(const store of LOCAL_STORES){
         for(const row of rows[store]){
           const id=recordId(store,row);if(!id)continue;
           const k=metaKey(store,id);present.add(k);
+          if(conflicts.has(k))continue;
           const h=await digest(row),m=meta.records[k];
-          if(m && !m.deleted && h===m.hash)continue;
-          const expected=Number(m?.version)||0;
-          const res=await pushRecord(store,id,row,expected,{clientUpdatedAt:row.updatedAt||row.savedAt||null});
-          if(res?.status==='conflict')throw new Error(`cloud_sync_conflict:${store}:${id}`);
+          if(m&&!m.deleted&&h===m.hash)continue;
+          const res=await pushRecord(store,id,row,Number(m?.version)||0,{clientUpdatedAt:row.updatedAt||row.savedAt||null});
+          if(res?.status==='conflict'){remember(store,id,'push');continue;}
           if(res?.status!=='applied')throw new Error(`cloud_sync_push_failed:${store}:${id}`);
-          meta.records[k]={version:Number(res.version)||expected+1,hash:h,deleted:false,changeSeq:Number(res.changeSeq)||0,updatedAt:res.updatedAt||null};
+          meta.records[k]={version:Number(res.version)||(Number(m?.version)||0)+1,hash:h,deleted:false,changeSeq:Number(res.changeSeq)||0,updatedAt:res.updatedAt||null};
           pushed++;
         }
       }
-
       for(const [k,m] of Object.entries(meta.records)){
-        if(m?.deleted||present.has(k))continue;
+        if(m?.deleted||present.has(k)||conflicts.has(k))continue;
         const sep=k.indexOf('::');if(sep<1)continue;
-        const store=k.slice(0,sep),id=k.slice(sep+2);
-        if(!LOCAL_STORES.includes(store))continue;
+        const store=k.slice(0,sep),id=k.slice(sep+2);if(!LOCAL_STORES.includes(store))continue;
+        // Do not delete a record re-created locally while this sync was running.
+        if(await TwinDB.get(store,id))continue;
         const res=await pushRecord(store,id,null,Number(m.version)||0,{deleted:true});
-        if(res?.status==='conflict')throw new Error(`cloud_sync_delete_conflict:${store}:${id}`);
+        if(res?.status==='conflict'){remember(store,id,'delete');continue;}
         if(res?.status!=='applied')throw new Error(`cloud_sync_delete_failed:${store}:${id}`);
-        meta.records[k]={version:Number(res.version)||Number(m.version)+1,hash:null,deleted:true,changeSeq:Number(res.changeSeq)||0,updatedAt:res.updatedAt||null};
-        deleted++;
+        meta.records[k]={version:Number(res.version)||Number(m.version)+1,hash:null,deleted:true,changeSeq:Number(res.changeSeq)||0,updatedAt:res.updatedAt||null};deleted++;
       }
-
-      await saveMeta(meta);
-      return {status:'ok',pulled,pushed,deleted,cursor:meta.cursor,lastSyncAt:meta.lastSyncAt};
-    }catch(err){STATE.lastError=err?.message||String(err);throw err;}
+      if(Number.isFinite(earliestConflict))meta.cursor=Math.max(startCursor,Math.min(Number(meta.cursor)||0,earliestConflict-1));
+      meta.conflicts=[...conflicts.values()];STATE.conflicts=meta.conflicts;
+      await saveMeta(meta,{complete:conflicts.size===0});
+      if(conflicts.size){
+        const first=meta.conflicts[0],err=new Error(`cloud_sync_conflict:${first.store}:${first.id}`);
+        err.partial={pulled,pushed,deleted,conflicts:meta.conflicts};throw err;
+      }
+      if(dirtyToken)await TwinDB.clearSyncDirty?.(dirtyToken);
+      const result={status:'ok',pulled,pushed,deleted,cursor:meta.cursor,lastSyncAt:meta.lastSyncAt,pending:!!(await TwinDB.pendingSyncToken?.())};
+      emitSync(result);return result;
+    }catch(err){STATE.lastError=err?.message||String(err);emitSync({status:'error',error:STATE.lastError,conflicts:STATE.conflicts,...(err.partial||{})});throw err;}
     finally{STATE.syncing=false;}
   }
 
@@ -701,6 +710,7 @@
     STATE.userId = String(session.user?.id || '');
     STATE.lastChangeSeq = 0;
     STATE.lastSyncAt = null;
+    STATE.conflicts=[];STATE.lastError=null;
     const reset = {
       cursor:0,
       records:{},

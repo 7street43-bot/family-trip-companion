@@ -78,3 +78,12 @@
 @media(max-width:360px){.collection-types .chip,.collection-quick-filters .chip{font-size:.78rem;padding:5px 7px}.pack-profile-tabs .btn{font-size:.85rem;padding-inline:8px}.pack-row{gap:5px;padding:8px}.pack-row .row-actions .btn{padding-inline:6px}}
 .entity-photo-credit{display:block;color:#63736b;font-size:.7rem;line-height:1.35;overflow-wrap:anywhere;margin-top:5px}.entity-photo-credit a{color:#4b6458;text-decoration:underline}
 .detail-hero .photo-credit{white-space:normal;overflow-wrap:anywhere;text-overflow:clip;max-width:calc(100% - 20px)}
+
+/* v1.6: one understated status, visible across the main screens. */
+.brand-sync-status{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:1.12;color:#697a70;white-space:nowrap;margin-top:4px;font-weight:600}
+.brand-sync-status::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#859288;flex:none}
+.brand-sync-status[data-sync-state="ok"]{color:#286144}.brand-sync-status[data-sync-state="ok"]::before{background:#43865c}
+.brand-sync-status[data-sync-state="pending"],.brand-sync-status[data-sync-state="syncing"],.brand-sync-status[data-sync-state="offline"]{color:#956318}.brand-sync-status[data-sync-state="pending"]::before,.brand-sync-status[data-sync-state="syncing"]::before,.brand-sync-status[data-sync-state="offline"]::before{background:#c28d38}
+.brand-sync-status[data-sync-state="error"],.brand-sync-status[data-sync-state="conflict"]{color:#a52c2c}.brand-sync-status[data-sync-state="error"]::before,.brand-sync-status[data-sync-state="conflict"]::before{background:#b74a4a}
+.sync-account-message{font-size:13px;margin:8px 0;color:#32674c}.sync-account-warn{color:#9c3a27}
+.pack-view-filter{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}

@@ -442,13 +442,14 @@ function routePlanForSave(value = {}) {
 function patchItineraryPersistence() {
   if (!window.TwinDB?.put || TwinDB.__j2b2RoutePatched) return;
   const originalPut = TwinDB.put.bind(TwinDB);
-  TwinDB.put = async (store, value) => {
+  TwinDB.put = async (store, value, options={}) => {
+    if(options.remote)return originalPut(store,value,options);
     if (store === 'itineraries' && value?.model === 'itinerary-v2') {
       const routePlan = routePlanForSave(value);
       const next = routePlan ? { ...value, routePlan } : value;
-      return originalPut(store, next);
+      return originalPut(store, next, options);
     }
-    return originalPut(store, value);
+    return originalPut(store, value, options);
   };
   TwinDB.__j2b2RoutePatched = true;
 }
