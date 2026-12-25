@@ -10,7 +10,7 @@
     lastChangeSeq: 0,
     initPromise: null,
     subscription: null,
-    syncing: false,
+    syncing: false, switching:false,
     lastSyncAt: null,
     lastError: null, conflicts: []
   };
@@ -253,16 +253,31 @@
 
   async function signOut() {
     const c = await client();
-    if (STATE.subscription) {
-      try { await c.removeChannel(STATE.subscription); } catch (_) {}
-      STATE.subscription = null;
+    if(STATE.syncing||STATE.switching)throw Error('workspace_sync_busy');
+    let meta=await loadMeta(),clearedShared=false;
+    if(meta.workspaceRole==='member'&&meta.workspaceId){
+      if(await TwinDB.pendingSyncToken?.()){
+        const current=await accessibleWorkspace(c,meta.workspaceId);
+        if(current){const result=await syncNow();if(result.status!=='ok'||result.pending)throw Error('workspace_pre_switch_sync_failed');}
+        else throw Error('workspace_shared_unsynced_signout');
+      }
+      meta=await loadMeta();
+      if(await TwinDB.pendingSyncToken?.())throw Error('workspace_pre_switch_sync_failed');
+      const reset={cursor:0,records:{},initialized:false,workspaceId:null,userId:meta.userId||null};
+      // Shared member data should not remain visible to a signed-out user.
+      // The cloud household remains unchanged. Personal cached data is not
+      // mixed in; the next account will explicitly pick its own workspace.
+      await TwinDB.atomicWorkspaceSwitch({rows:Object.fromEntries(LOCAL_STORES.map(k=>[k,[]])),meta:reset,
+        expectedWorkspace:meta.workspaceId,expectedUser:meta.userId,expectedDirty:'',backupKey:null});
+      clearedShared=true;
     }
-    STATE.workspaceId = null;
-    STATE.userId = null;
-    STATE.lastChangeSeq = 0;
-    const { error } = await c.auth.signOut();
-    if (error) throw error;
+    if(STATE.subscription){try{await c.removeChannel(STATE.subscription);}catch(_){}STATE.subscription=null;}
+    STATE.workspaceId=null;STATE.userId=null;STATE.lastChangeSeq=0;
+    const {error}=await c.auth.signOut();
+    if(clearedShared)window.dispatchEvent?.(new Event('family-workspace-switched'));
     window.dispatchEvent?.(new Event('journal-scope-changed'));
+    if(error)throw error;
+    return {clearedShared};
   }
 
   async function requireSession() {
@@ -290,8 +305,9 @@
     if (STATE.workspaceId) {
       const current = await accessibleWorkspace(c, STATE.workspaceId);
       if (current) return STATE.workspaceId;
-      STATE.workspaceId = null;
-      STATE.lastChangeSeq = 0;
+      // Losing membership is not a reason to silently bootstrap personal
+      // storage from cached family records. An explicit switch is required.
+      throw new Error('workspace_access_denied');
     }
     const { data, error } = await c.rpc('ensure_personal_family_workspace', { workspace_name:name });
     if (error) throw error;
@@ -300,6 +316,7 @@
     if (!STATE.workspaceId) throw new Error('workspace_bootstrap_failed');
     const meta = await loadMeta();
     meta.workspaceId = STATE.workspaceId;
+    meta.workspaceRole='owner';
     meta.userId = STATE.userId;
     await saveMeta(meta);
     return STATE.workspaceId;
@@ -326,12 +343,13 @@
     }));
   }
 
-  async function createFamilyInvite(validHours=24) {
+  async function createFamilyInvite(email, validHours=24) {
     const { c } = await requireSession();
     const workspaceId = STATE.workspaceId || await ensureWorkspace();
     const hours = Math.max(1, Math.min(Number(validHours)||24, 168));
     const { data, error } = await c.rpc('family_create_invite', {
       p_workspace_id:workspaceId,
+      p_invited_email:emailLoginInput(email),
       p_valid_hours:hours
     });
     if (error) throw error;
@@ -339,6 +357,7 @@
   }
 
   async function redeemFamilyInvite(token) {
+    if(STATE.switching||STATE.syncing)throw new Error('workspace_sync_busy');
     const { c } = await requireSession();
     const normalized = String(token || '').trim();
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(normalized)) {
@@ -348,8 +367,16 @@
     if (error) throw error;
     const workspaceId = String(data?.workspaceId || '');
     if (!workspaceId) throw new Error('invite_workspace_missing');
-    const switched = await switchWorkspace(workspaceId, { remoteAuthoritative:true, reason:'invite_redeem' });
+    const switched = await switchWorkspace(workspaceId, { reason:'invite_redeem' });
     return { ...data, switchResult:switched };
+  }
+
+  async function listFamilyManagement(workspaceId){
+    const {c}=await requireSession();
+    const id=String(workspaceId||STATE.workspaceId||'');if(!id)throw Error('workspace_required');
+    const [invites,members]=await Promise.all(['family_list_invites','family_list_members'].map(name=>c.rpc(name,{p_workspace_id:id})));
+    if(invites.error)throw invites.error;if(members.error)throw members.error;
+    return {invites:invites.data||[],members:members.data||[]};
   }
 
   async function revokeFamilyInvite(inviteId) {
@@ -369,16 +396,23 @@
     return data;
   }
 
+  async function switchPersonalWorkspace() {
+    const {c}=await requireSession();
+    const {data,error}=await c.rpc('ensure_personal_family_workspace',{workspace_name:'我的家庭'});
+    if(error)throw error;
+    return switchWorkspace(String(data||''),{reason:'personal_workspace'});
+  }
+
   async function leaveFamilyWorkspace(workspaceId=null) {
     const { c } = await requireSession();
     const id = String(workspaceId || STATE.workspaceId || '');
     if (!id) throw new Error('workspace_required');
+    if(id===STATE.workspaceId)await switchPersonalWorkspace();
     const { data, error } = await c.rpc('family_leave_workspace', { p_workspace_id:id });
     if (error) throw error;
-    STATE.workspaceId = null;
-    STATE.lastChangeSeq = 0;
     return data;
   }
+
 
   function requireStore(storeName) {
     const s = String(storeName || '');
@@ -386,35 +420,33 @@
     return s;
   }
 
-  async function pullSince(changeSeq=0, { storeName=null, limit=1000 }={}) {
-    const { c } = await requireSession();
-    const workspaceId = STATE.workspaceId || await ensureWorkspace();
-    let q = c.from('family_sync_records')
+  async function queryWorkspaceRows(c,workspaceId,changeSeq=0,{storeName=null,limit=1000}={}){
+    let q=c.from('family_sync_records')
       .select('workspace_id,store_name,record_id,payload,version,deleted_at,client_updated_at,updated_at,change_seq')
-      .eq('workspace_id', workspaceId)
-      .gt('change_seq', Number(changeSeq) || 0)
-      .order('change_seq', { ascending:true })
-      .limit(Math.max(1, Math.min(Number(limit) || 1000, 5000)));
-    if (storeName) q = q.eq('store_name', requireStore(storeName));
-    const { data, error } = await q;
-    if (error) throw error;
-    const rows = data || [];
-    if (rows.length) STATE.lastChangeSeq = Math.max(STATE.lastChangeSeq, ...rows.map(x => Number(x.change_seq)||0));
+      .eq('workspace_id',workspaceId).gt('change_seq',Number(changeSeq)||0)
+      .order('change_seq',{ascending:true}).limit(Math.max(1,Math.min(Number(limit)||1000,5000)));
+    if(storeName)q=q.eq('store_name',requireStore(storeName));
+    const {data,error}=await q;if(error)throw error;return data||[];
+  }
+
+  async function pullSince(changeSeq=0,opts={}) {
+    const {c}=await requireSession();
+    const workspaceId=STATE.workspaceId||await ensureWorkspace();
+    const rows=await queryWorkspaceRows(c,workspaceId,changeSeq,opts);
+    if(rows.length)STATE.lastChangeSeq=Math.max(STATE.lastChangeSeq,...rows.map(x=>Number(x.change_seq)||0));
     return rows;
   }
 
-  async function pullComplete(cursor=0) {
-    const all=[]; let after=Number(cursor)||0;
+  async function allPages(fetchPage,cursor=0){
+    const all=[];let after=Number(cursor)||0;
     for(let page=0;page<100;page++){
-      // Continue until empty: PostgREST can impose a smaller cap than our limit.
-      const rows=await pullSince(after,{limit:500});
+      const rows=await fetchPage(after);
       if(!rows.length)return all;
-      const last=Number(rows.at(-1)?.change_seq)||0;
-      if(last<=after)throw new Error('cloud_sync_invalid_cursor');
-      all.push(...rows); after=last;
+      for(const row of rows){const n=Number(row.change_seq)||0;if(n<=after)throw Error('cloud_sync_invalid_cursor');after=n;all.push(row);}
     }
-    throw new Error('cloud_sync_page_limit');
+    throw Error('cloud_sync_page_limit');
   }
+  async function pullComplete(cursor=0){return allPages(after=>pullSince(after,{limit:500}),cursor);}
 
   async function pushRecord(storeName, recordId, payload, expectedVersion=0, opts={}) {
     const { c } = await requireSession();
@@ -511,24 +543,13 @@
     const uid = String(user.id);
     const meta = await loadMeta();
     if (meta.userId && String(meta.userId) !== uid) {
+      if(!TwinDB.atomicWorkspaceSwitch)throw Error('workspace_atomic_switch_unavailable');
+      const stamp=Date.now(),rows=Object.fromEntries(LOCAL_STORES.map(k=>[k,[]]));
+      const reset={cursor:0,records:{},initialized:false,workspaceId:null,userId:uid,accountSwitchedAt:new Date().toISOString()};
+      await TwinDB.atomicWorkspaceSwitch({rows,meta:reset,expectedWorkspace:meta.workspaceId,expectedUser:meta.userId,
+        expectedDirty:await TwinDB.pendingSyncToken(),backupKey:`${ACCOUNT_BACKUP_PREFIX}:${meta.userId}:${stamp}`});
+      STATE.workspaceId=null;STATE.lastChangeSeq=0;STATE.lastSyncAt=null;STATE.conflicts=[];STATE.lastError=null;STATE.userId=uid;
       window.dispatchEvent?.(new Event('journal-scope-changed'));
-      const stamp = Date.now();
-      await backupLocal(`${ACCOUNT_BACKUP_PREFIX}:${meta.userId}:${stamp}`);
-      await clearLocalSyncStores();
-      STATE.workspaceId = null;
-      STATE.lastChangeSeq = 0;
-      STATE.lastSyncAt = null;
-      STATE.conflicts=[];STATE.lastError=null;
-      STATE.userId = uid;
-      const reset = {
-        cursor:0,
-        records:{},
-        initialized:false,
-        workspaceId:null,
-        userId:uid,
-        accountSwitchedAt:new Date().toISOString()
-      };
-      await TwinDB.put('meta', { key:META_KEY, value:reset, savedAt:reset.accountSwitchedAt });
       return;
     }
     STATE.userId = uid;
@@ -618,13 +639,14 @@
   }
 
   function emitSync(detail){if(window.dispatchEvent&&typeof CustomEvent!=='undefined')window.dispatchEvent(new CustomEvent('twin-cloud-sync-result',{detail}));}
-  async function syncNow() {
+  async function syncNow(){if(STATE.switching)return {status:'busy'};return runSync();}
+  async function runSync() {
     if (STATE.syncing) return { status:'busy' };
     STATE.syncing=true; STATE.lastError=null;
     try {
       const { session } = await requireSession();
       await enforceAccountBoundary(session.user);
-      STATE.workspaceId = STATE.workspaceId || await ensureWorkspace();
+      STATE.workspaceId = await ensureWorkspace();
       const dirtyToken=await TwinDB.pendingSyncToken?.();
       let meta=await loadMeta();
       if(!meta.initialized) await bootstrap();
@@ -683,55 +705,65 @@
     finally{STATE.syncing=false;}
   }
 
-  async function switchWorkspace(workspaceId, { remoteAuthoritative=true, reason='manual' }={}) {
-    if (!window.TwinDB) throw new Error('local_db_unavailable');
-    const { c, session } = await requireSession();
-    const target = await accessibleWorkspace(c, workspaceId);
-    if (!target) throw new Error('workspace_access_denied');
-    const targetId = String(target.id);
-    const currentId = String(STATE.workspaceId || '');
-    const currentMeta = await loadMeta();
-    if (currentId === targetId && String(currentMeta.workspaceId || '') === targetId) {
-      return { status:'already_active', workspaceId:targetId, workspaceName:target.name };
-    }
-
-    if (currentId && currentMeta.initialized) {
-      const syncResult = await syncNow();
-      if (syncResult?.status !== 'ok' && syncResult?.status !== 'busy') throw new Error('workspace_pre_switch_sync_failed');
-    }
-
-    const stamp = Date.now();
-    const backup = await backupLocal(`${WORKSPACE_BACKUP_PREFIX}:${currentId || 'none'}:${stamp}`);
-    if (remoteAuthoritative) await clearLocalSyncStores();
-    if (STATE.subscription) {
-      try { await c.removeChannel(STATE.subscription); } catch (_) {}
-      STATE.subscription = null;
-    }
-
-    window.dispatchEvent?.(new Event('journal-scope-changed'));
-    STATE.workspaceId = targetId;
-    STATE.userId = String(session.user?.id || '');
-    STATE.lastChangeSeq = 0;
-    STATE.lastSyncAt = null;
-    STATE.conflicts=[];STATE.lastError=null;
-    const reset = {
-      cursor:0,
-      records:{},
-      initialized:false,
-      workspaceId:targetId,
-      userId:STATE.userId,
-      switchedAt:new Date().toISOString(),
-      switchReason:String(reason || 'manual')
-    };
-    await TwinDB.put('meta', { key:META_KEY, value:reset, savedAt:reset.switchedAt });
-    const bootstrapResult = await bootstrap();
-    return {
-      status:'switched',
-      workspaceId:targetId,
-      workspaceName:String(target.name || '我的家庭'),
-      backup,
-      bootstrap:bootstrapResult
-    };
+  async function switchWorkspace(workspaceId, { reason='manual' }={}) {
+    if(!window.TwinDB?.atomicWorkspaceSwitch)throw Error('workspace_atomic_switch_unavailable');
+    if(STATE.switching||STATE.syncing)throw Error('workspace_sync_busy');
+    STATE.switching=true;
+    try{
+      const {c,session}=await requireSession();
+      await enforceAccountBoundary(session.user);
+      const uid=String(session.user?.id||'');
+      const target=await accessibleWorkspace(c,workspaceId);
+      if(!target)throw Error('workspace_access_denied');
+      const targetId=String(target.id);
+      let meta=await loadMeta(),currentId=String(meta.workspaceId||'');
+      if(currentId===targetId&&meta.initialized)return {status:'already_active',workspaceId:targetId,workspaceName:target.name};
+      if(currentId&&meta.initialized){
+        const current=await accessibleWorkspace(c,currentId);
+        if(current){
+          const result=await runSync();
+          if(result.status!=='ok'||result.pending)throw Error('workspace_pre_switch_sync_failed');
+        }else if(String(target.created_by)!==uid||!target.is_primary){
+          // Revoked access can only recover to the caller's own workspace.
+          throw Error('workspace_access_denied');
+        }
+      }
+      meta=await loadMeta();currentId=String(meta.workspaceId||'');
+      const dirty=await TwinDB.pendingSyncToken();
+      // For initialized authorized workspaces, unacknowledged changes cannot
+      // be discarded by switching. For a new local account the backup is
+      // kept, never uploaded automatically into another family's space.
+      if(meta.initialized&&dirty&&await accessibleWorkspace(c,currentId))throw Error('workspace_pre_switch_sync_failed');
+      const remote=await allPages(after=>queryWorkspaceRows(c,targetId,after,{limit:500}));
+      const rows=Object.fromEntries(LOCAL_STORES.map(k=>[k,[]])),records={},seen=new Set();let cursor=0;
+      for(const row of remote){
+        if(String(row.workspace_id)!==targetId)throw Error('workspace_snapshot_scope');
+        const store=String(row.store_name),id=String(row.record_id||''),key=metaKey(store,id);
+        cursor=Math.max(cursor,Number(row.change_seq)||0);
+        if(seen.has(key)||!id||!Number.isSafeInteger(Number(row.version))||Number(row.version)<1)throw Error('workspace_snapshot_invalid');
+        seen.add(key);
+        if(!LOCAL_STORES.includes(store)){if(store==='journals')continue;throw Error('workspace_snapshot_invalid');}
+        if(!row.deleted_at){
+          if(!row.payload||typeof row.payload!=='object'||recordId(store,row.payload)!==id)throw Error('workspace_snapshot_invalid');
+          rows[store].push(row.payload);
+        }
+        records[key]={version:Number(row.version),hash:row.deleted_at?null:await digest(row.payload),
+          deleted:!!row.deleted_at,changeSeq:Number(row.change_seq)||0,updatedAt:row.updated_at||null};
+      }
+      const verified=await accessibleWorkspace(c,targetId);
+      const finalSession=await c.auth.getSession();
+      if(!verified||finalSession.error||String(finalSession.data?.session?.user?.id||'')!==uid)throw Error('workspace_access_denied');
+      const stamp=new Date().toISOString();
+      const next={cursor,records,initialized:true,workspaceId:targetId,userId:uid,workspaceRole:String(target.created_by)===uid?'owner':'member',
+        switchedAt:stamp,switchReason:String(reason),lastSyncAt:stamp,lastAttemptAt:stamp,conflicts:[]};
+      const backup=await TwinDB.atomicWorkspaceSwitch({rows,meta:next,expectedWorkspace:currentId,expectedUser:meta.userId,
+        expectedDirty:dirty,backupKey:`${WORKSPACE_BACKUP_PREFIX}:${currentId||'none'}:${Date.now()}:${crypto.randomUUID()}`});
+      STATE.workspaceId=targetId;STATE.userId=uid;STATE.lastChangeSeq=cursor;STATE.lastSyncAt=stamp;STATE.conflicts=[];STATE.lastError=null;
+      if(STATE.subscription){try{await c.removeChannel(STATE.subscription);}catch(_){}STATE.subscription=null;}
+      window.dispatchEvent?.(new Event('journal-scope-changed'));
+      window.dispatchEvent?.(new Event('family-workspace-switched'));
+      return {status:'switched',workspaceId:targetId,workspaceName:String(target.name||'我的家庭'),backup,pulled:remote.length};
+    }finally{STATE.switching=false;}
   }
 
   async function cloudGate() {
@@ -765,7 +797,7 @@
 
   window.TwinCloudSync = {
     init,getStatus,signInWithGoogle,sendEmailLoginLink,verifyEmailLoginLink,signInWithAppPassword,setAppPassword,signOut,ensureWorkspace,listWorkspaces,
-    createFamilyInvite,redeemFamilyInvite,revokeFamilyInvite,removeFamilyMember,leaveFamilyWorkspace,switchWorkspace,
+    createFamilyInvite,redeemFamilyInvite,revokeFamilyInvite,removeFamilyMember,leaveFamilyWorkspace,switchWorkspace,switchPersonalWorkspace,listFamilyManagement,
     pullSince,pushRecord,bootstrap,syncNow,cloudGate,subscribe,
     get configured(){return STATE.configured;},
     get workspaceId(){return STATE.workspaceId;}
