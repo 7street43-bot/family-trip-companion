@@ -188,6 +188,43 @@
     return {email};
   }
 
+  async function signInWithAppPassword(rawEmail, password) {
+    const email=emailLoginInput(rawEmail);
+    if(typeof password!=='string'||!password.length||password.length>256)throw new Error('app_password_invalid');
+    const {c}=await personalEmailAuthClient();
+    const before=await c.auth.getSession();
+    if(before.error)throw before.error;
+    if(before.data?.session)throw new Error('cloud_auth_already_signed_in');
+    const result=await c.auth.signInWithPassword({email,password});
+    if(result.error)throw result.error;
+    const verified=result.data?.session?.user;
+    if(!verified?.id||String(verified.email||'').toLowerCase()!==email){
+      if(result.data?.session)await c.auth.signOut({scope:'local'}).catch(()=>{});
+      throw new Error('cloud_auth_email_mismatch');
+    }
+    await enforceAccountBoundary(verified);
+    const current=await c.auth.getSession();
+    if(current.error||current.data?.session?.user?.id!==verified.id)throw new Error('cloud_auth_session_unverified');
+    return {email};
+  }
+
+  async function setAppPassword(password) {
+    if(typeof password!=='string'||password.length<12||password.length>128)throw new Error('app_password_strength');
+    const {c}=await personalEmailAuthClient();
+    // Confirm the existing signed-in identity on the server; never create a new user.
+    const {data:current,error:sessionError}=await c.auth.getSession();
+    if(sessionError)throw sessionError;
+    const sessionUser=current?.session?.user;
+    if(!sessionUser?.id)throw new Error('cloud_sync_not_authenticated');
+    const {data:server,error:userError}=await c.auth.getUser();
+    if(userError)throw userError;
+    if(!server?.user?.id||server.user.id!==sessionUser.id||!server.user.email)throw new Error('cloud_auth_session_unverified');
+    const {data,error}=await c.auth.updateUser({password});
+    if(error)throw error;
+    if(data?.user?.id!==server.user.id)throw new Error('cloud_auth_session_unverified');
+    return {email:server.user.email};
+  }
+
   async function signOut() {
     const c = await client();
     if (STATE.subscription) {
@@ -691,7 +728,7 @@
   }
 
   window.TwinCloudSync = {
-    init,getStatus,signInWithGoogle,sendEmailLoginLink,verifyEmailLoginLink,signOut,ensureWorkspace,listWorkspaces,
+    init,getStatus,signInWithGoogle,sendEmailLoginLink,verifyEmailLoginLink,signInWithAppPassword,setAppPassword,signOut,ensureWorkspace,listWorkspaces,
     createFamilyInvite,redeemFamilyInvite,revokeFamilyInvite,removeFamilyMember,leaveFamilyWorkspace,switchWorkspace,
     pullSince,pushRecord,bootstrap,syncNow,cloudGate,subscribe,
     get configured(){return STATE.configured;},

@@ -1,4 +1,4 @@
-import {newFlex,existingFlex,renderFlex,flexInput,flexAction} from './trip-flex-ui.mjs';
+import {newFlex,legacyNotesFlex,existingFlex,renderFlex,flexInput,flexAction} from './trip-flex-ui.mjs';
 import {markTripDirty} from './trip-flex-sync.mjs';
 import {journalStopLine,journalIntroUrl,journalEntityIntro} from './journal-reader-core.mjs';
 import {makeSimpleDraft,visitStatus,isVisitDate,stopForStorage} from './mobile-simple-plan.mjs';
@@ -126,11 +126,11 @@ function tripCard(trip) {
 function renderList() {
   const { upcoming, past } = splitTrips(ui.trips);
   return `<section class="it2-page" data-it2-screen="list">
-    ${pageHead('我的行程', '從收藏排半天、一天，或貼入自己的多日旅行。', '<button class="it2-btn it2-btn-primary" data-it2-new>＋ 建立新行程</button><button class="it2-btn" data-flex-new>貼上／多日行程</button>')}
+    ${pageHead('我的行程', '從收藏排半天、一天，或貼入自己的單日／多日旅行。', '<button class="it2-btn it2-btn-primary" data-flex-new>貼上文字／單日或多日</button><button class="it2-btn" data-it2-new>＋ 建立新行程</button>')}
     ${upcoming.length ? `<section class="it2-section"><div class="it2-section-title"><h2>即將出發</h2><span>${upcoming.length} 趟</span></div><div class="it2-trip-list">${upcoming.map(tripCard).join('')}</div></section>` : `
       <div class="it2-empty"><div class="it2-empty-icon">🗓</div><h2>還沒有下一趟行程</h2><p>從收藏選，或搜尋還沒存過的地方。</p><button class="it2-btn it2-btn-primary it2-btn-large" data-it2-new>建立第一個行程</button></div>`}
     ${past.length ? `<section class="it2-section"><div class="it2-section-title"><h2>過去行程</h2><span>${past.length} 趟</span></div><div class="it2-trip-list">${past.map(tripCard).join('')}</div></section>` : ''}
-    ${ui.legacy.length?`<section class="it2-section"><h2>舊版行程</h2>${ui.legacy.map(t=>`<button class="it2-btn" data-open-trip="${esc(t.id)}">${esc(t.title)} ・ ${esc(t.date||'日期未定')}</button>`).join('')}</section>`:''}
+    ${ui.legacy.length?`<section class="it2-section"><h2>舊版行程</h2>${ui.legacy.map(t=>`<div class="it2-list-card"><button class="it2-btn" data-open-trip="${esc(t.id)}">${esc(t.title)} ・ ${esc(t.date||'日期未定')}</button>${!(t.stops||[]).length&&String(t.notes||'').trim()?`<button class="it2-btn it2-btn-primary" data-flex-legacy="${esc(t.id)}">將既有備註整理成站點</button>`:''}</div>`).join('')}</section>`:''}
   </section>`;
 }
 
@@ -343,6 +343,15 @@ async function openList() {
   }
 }
 
+function startFlex(){
+  ui.navigation++;ui.flex=newFlex();ui.screen='flex';render();window.scrollTo({top:0,behavior:'instant'});
+}
+async function importLegacyNotes(id){
+  const navigation=++ui.navigation;
+  const trip=await TwinDB.get('itineraries',id);
+  if(navigation!==ui.navigation)return;
+  ui.flex=legacyNotesFlex(trip);ui.screen='flex';render();window.scrollTo({top:0,behavior:'instant'});
+}
 async function openTrip(id,{day=false}={}) {
   const navigation=++ui.navigation;
   await loadData();
@@ -370,7 +379,7 @@ function renderSimplePick(){
   const saved=ui.entities.filter(e=>e.placeMatchStatus!=='collection'&&(!normalized || [e.name,e.address,e.county,e.district].filter(Boolean).join(' ').toLocaleLowerCase().includes(normalized)));
   const row=c=>`<button type="button" class="it2-place-row" data-simple-candidate="${esc(c.key)}"><span class="it2-place-icon">${TYPE_ICON[c.entityType]||'📍'}</span><span class="it2-place-copy"><strong>${esc(c.title)}</strong><small>${esc(c.address||'位置未確認')}</small></span></button>`;
   return `<section class="it2-page it2-flow" data-it2-screen="simple">
-    <button class="it2-back" data-it2-back-list>我的行程</button><h1>想去哪裡？</h1><p class="it2-lead">選一個景點、飯店或餐廳，就可以開始排。</p><button class="it2-btn" data-flex-new>貼上／多日行程</button>
+    <button class="it2-back" data-it2-back-list>我的行程</button><h1>想去哪裡？</h1><p class="it2-lead">選一個景點、飯店或餐廳，就可以開始排。</p><button class="it2-btn" data-flex-new>貼上文字／單日或多日</button>
     <form id="simpleTripSearch" class="simple-inline"><label class="simple-sr" for="simpleAnchorQuery">地點名稱</label><input id="simpleAnchorQuery" name="query" type="search" value="${esc(f.query)}" placeholder="例如：木柵動物園" maxlength="100"><button class="btn primary" type="submit" ${f.loading?'disabled':''}>${f.loading?'搜尋中':'搜尋'}</button></form>
     ${f.searched?`<div class="it2-section-title"><h2>外部搜尋</h2><span>Google Maps</span></div><div class="it2-place-list">${f.external.length?f.external.map(row).join(''):`<p role="status">${esc(f.error||'沒有找到外部地點，可以改用收藏或地點名稱。')}</p>`}</div>`:''}
     ${f.query?`<button class="it2-btn" data-simple-use-name>先用「${esc(f.query)}」排</button>`:''}
@@ -554,7 +563,8 @@ async function saveDraft() {
 function onRootClick(event) {
   const button = event.target.closest('button');
   if (!button || !root?.contains(button)) return;
-  if(button.matches('[data-flex-new]')){ui.flex=newFlex();ui.screen='flex';render();window.scrollTo({top:0,behavior:'instant'});return;}
+  if(button.matches('[data-flex-new]'))return startFlex();
+  if(button.matches('[data-flex-legacy]'))return void importLegacyNotes(button.dataset.flexLegacy).catch(()=>{void openList();});
   if(ui.screen==='flex'&&button.matches('[data-flex-action]')){
     if(ui.busy)return;ui.busy=true;
     const enabled=[...root.querySelectorAll('button[data-flex-action]:not(:disabled)')];
@@ -704,5 +714,7 @@ window.TwinItineraryV2 = Object.freeze({
   planFromEntity,
   planFromExternal,
   startSimple,
+  startFlex,
+  importLegacyNotes,
   version: 'J2A-1'
 });

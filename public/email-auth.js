@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const COOLDOWN_KEY='twinEmailLoginCooldown';
-  let resendUntil=0,sending=false,verifying=false,timer=null;
+  let resendUntil=0,sending=false,verifying=false,passwordBusy=false,timer=null;
   try {resendUntil=Number(sessionStorage.getItem(COOLDOWN_KEY))||0;} catch (_) {}
 
   const normalizeEmail=value=>String(value||'').trim().toLowerCase();
@@ -24,6 +24,12 @@
     const msg=String(err?.message||err||'');const code=String(err?.code||'');
     const secs=cooldownFrom(err);
     if(secs)return '寄送或驗證太頻繁，請稍後再試。';
+    if(msg==='app_password_invalid')return '請輸入 App 專用密碼。';
+    if(msg==='app_password_strength')return '請使用 12 至 128 個字元的 App 專用密碼。';
+    if(/reauthentication_needed|reauthentication_not_valid|reauthenticate|secure password change/i.test(code+' '+msg))return '為了安全，需要在電腦重新用登入信登入，再設定 App 專用密碼。';
+    if(/invalid_credentials|invalid login credentials|invalid_grant/i.test(code+' '+msg))return 'Email 或 App 專用密碼不正確。第一次使用請在已登入的電腦設定密碼。';
+    if(/weak_password|password.*(weak|short|strength)/i.test(code+' '+msg))return '密碼不符合安全規定，請改用更長、獨特的密碼。';
+    if(msg==='cloud_sync_not_authenticated')return '請先在電腦使用 Email 登入，再設定 App 專用密碼。';
     if(msg==='email_invalid')return '請輸入正確的 Email。';
     if(msg==='email_link_invalid')return '請貼上最新登入信中「Sign in」的原始連結，不要貼已開啟後的網址。';
     if(msg==='cloud_auth_email_mismatch')return '這封登入信與上方 Email 不一致，請確認信箱後重新寄送。';
@@ -51,6 +57,7 @@
     const n=remaining();
     if(send){send.disabled=sending||n>0;label(send,sending?'正在寄送…':n>0?'請等 '+n+' 秒再寄送':'寄送 Email 登入信');}
     if(verify){verify.disabled=verifying;label(verify,verifying?'正在驗證…':'驗證並登入');}
+    for(const b of document.querySelectorAll('[data-cloud-password-login],[data-cloud-password-set]'))b.disabled=passwordBusy||sending||verifying;
     if(n===0&&timer!==null){clearInterval(timer);timer=null;}
   }
   function patchCloudGateCopy(){
@@ -70,19 +77,38 @@
           <label for="cloudEmailLogin">Email</label>
           <input id="cloudEmailLogin" type="email" inputmode="email" autocomplete="email" placeholder="name@example.com" />
         </div>
-        <div data-email-send-slot style="margin:8px 0"></div>
-        <div class="helper" data-email-login-status role="status" style="margin:8px 0 10px">手機主畫面 App：先寄登入信，再打開 Gmail，長按信中「Sign in」並選「複製連結」。回到這個 App 貼上下方即可登入。</div>
-        <div class="field" style="margin-bottom:10px">
-          <label for="cloudEmailLink">貼上登入連結</label>
-          <input id="cloudEmailLink" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048" placeholder="貼上 Gmail 的登入連結" />
+        <div class="field">
+          <label for="cloudAppPassword">App 專用密碼</label>
+          <input id="cloudAppPassword" type="password" autocomplete="current-password" maxlength="256" placeholder="輸入 App 專用密碼" />
         </div>
-        <button class="btn primary full" data-cloud-verify-link type="button" style="margin-bottom:10px">驗證並登入</button>
-        <div class="helper" style="margin-bottom:8px">手機請貼上連結，不要先點開（連結只能用一次）。電腦瀏覽器仍可直接點信件內的登入連結。</div>`;
+        <button class="btn primary full" data-cloud-password-login type="button" style="margin:8px 0">密碼登入</button>
+        <div class="helper" data-email-login-status role="status" style="margin:8px 0 10px">第一次使用密碼？請先在電腦登入，設定這個 App 的專用密碼。</div>
+        <details data-email-fallback>
+         <summary>首次設定或忘記密碼：用 Email 登入信</summary>
+         <div data-email-send-slot style="margin:8px 0"></div>
+         <div class="field" style="margin-bottom:10px">
+          <label for="cloudEmailLink">貼上登入連結（備用）</label>
+          <input id="cloudEmailLink" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2048" placeholder="貼上 Gmail 的登入連結" />
+         </div>
+         <button class="btn primary full" data-cloud-verify-link type="button" style="margin-bottom:10px">驗證並登入</button>
+         <div class="helper" style="margin-bottom:8px">電腦瀏覽器可直接點最新信件連結。手機若使用貼上登入連結，不要先點開。</div>
+        </details>`;
       const grid=button.closest('.form-grid');if(grid)block.insertBefore(ui,grid);else button.before(ui);
       ui.querySelector('[data-email-send-slot]').append(button);
     }
     const ui=block.querySelector('[data-email-login-ui]');
     if(ui)ui.hidden=button.style.display==='none';
+    if(!block.querySelector('[data-password-setup-ui]')){
+      const setup=document.createElement('details');setup.dataset.passwordSetupUi='1';setup.hidden=true;
+      setup.innerHTML=`<summary>設定／變更 App 專用密碼</summary><div class="helper" style="margin:8px 0">日後在手機、電腦使用同一個 Email 與 App 專用密碼登入。不使用你的 Gmail 原始密碼。</div>
+       <div class="field"><label for="cloudNewPassword">新 App 專用密碼（至少 12 字元）</label><input id="cloudNewPassword" type="password" autocomplete="new-password" maxlength="128"></div>
+       <div class="field"><label for="cloudConfirmPassword">再次輸入新密碼</label><input id="cloudConfirmPassword" type="password" autocomplete="new-password" maxlength="128"></div>
+       <button type="button" class="btn primary full" data-cloud-password-set style="margin:8px 0">設定 App 專用密碼</button><div data-password-setup-status role="status" class="helper"></div>`;
+      const grid=block.querySelector('.form-grid');if(grid)grid.before(setup);else block.append(setup);
+    }
+    const setup=block.querySelector('[data-password-setup-ui]');
+    const signout=block.querySelector('[data-cloud-signout]');
+    if(setup)setup.hidden=signout?.style.display==='none'||button.style.display!=='none';
     updateButtons();
     if(remaining()>0&&timer===null)timer=setInterval(updateButtons,1000);
   }
@@ -99,6 +125,40 @@
     if(!window.TwinCloudSync?.verifyEmailLoginLink)throw new Error('cloud_sync_not_configured');
     return window.TwinCloudSync.verifyEmailLoginLink(email,token);
   }
+  async function handlePassword(ev){
+    const login=ev.target?.closest?.('[data-cloud-password-login]'),set=ev.target?.closest?.('[data-cloud-password-set]');
+    if(!login&&!set)return;
+    ev.preventDefault();ev.stopImmediatePropagation();
+    if(passwordBusy||sending||verifying)return;
+    const block=(login||set).closest('.setting-block');
+    if(set){
+      const status=block.querySelector('[data-password-setup-status]');
+      const first=block.querySelector('#cloudNewPassword'),second=block.querySelector('#cloudConfirmPassword');
+      if(first.value.length<12||first.value.length>128){status.textContent='請使用 12 至 128 個字元的 App 專用密碼。';first.focus();return;}
+      if(first.value!==second.value){status.textContent='兩次密碼不一致。';second.focus();return;}
+      passwordBusy=true;updateButtons();status.textContent='正在設定…';
+      try{
+        const password=first.value;first.value='';second.value='';
+        await window.TwinCloudSync.setAppPassword(password);
+        status.textContent='設定完成！手機可用同一個 Email 和這組 App 專用密碼登入。';
+      }catch(err){status.textContent=friendlyError(err);first.focus();}
+      finally{passwordBusy=false;updateButtons();}
+      return;
+    }
+    const input=block.querySelector('#cloudEmailLogin'),field=block.querySelector('#cloudAppPassword');
+    const email=normalizeEmail(input?.value);if(!validEmail(email)){setStatus(block,'請輸入正確的 Email。','error');input?.focus();return;}
+    if(!field?.value){setStatus(block,'請輸入 App 專用密碼。','error');field?.focus();return;}
+    passwordBusy=true;updateButtons();setStatus(block,'正在登入…','pending');
+    try{
+      const password=field.value;field.value='';
+      await window.TwinCloudSync.signInWithAppPassword(email,password);
+      setStatus(block,'登入成功，正在載入雲端同步。','success');
+      try{sessionStorage.setItem('twinReopenSyncSettings','1');}catch(_){}
+      location.reload();
+    }catch(err){setStatus(block,friendlyError(err),'error');field.focus();}
+    finally{passwordBusy=false;updateButtons();}
+  }
+
   async function handleClick(ev){
     const send=ev.target?.closest?.('[data-cloud-login]'),verify=ev.target?.closest?.('[data-cloud-verify-link]');
     if(!send&&!verify)return;
@@ -107,7 +167,7 @@
     const email=normalizeEmail(input?.value);
     if(!validEmail(email)){setStatus(block,'請輸入正確的 Email。','error');input?.focus();return;}
     if(send){
-      if(sending||remaining()>0)return;
+      if(sending||passwordBusy||remaining()>0)return;
       sending=true;updateButtons();setStatus(block,'正在寄送登入信…','pending');
       try{
         await sendMagicLink(email);startCooldown(60);
@@ -118,7 +178,7 @@
       }finally{sending=false;updateButtons();}
       return;
     }
-    if(verifying)return;
+    if(verifying||passwordBusy)return;
     if(!String(code?.value||'').trim()){setStatus(block,'請貼上登入信中的連結。','error');code?.focus();return;}
     verifying=true;updateButtons();setStatus(block,'正在驗證登入連結…','pending');
     try{
@@ -131,6 +191,7 @@
     }catch(err){setStatus(block,friendlyError(err),'error');code?.focus();}
     finally{verifying=false;updateButtons();}
   }
+  document.addEventListener('click',handlePassword,true);
   document.addEventListener('click',handleClick,true);
   document.addEventListener('input',ev=>{
     if(ev.target?.id==='cloudEmailLogin'){
@@ -138,6 +199,7 @@
     }
   });
   document.addEventListener('keydown',ev=>{
+    if(ev.key==='Enter'&&ev.target?.id==='cloudAppPassword'){ev.preventDefault();ev.target.closest('.setting-block')?.querySelector('[data-cloud-password-login]')?.click();return;}
     if(ev.key==='Enter'&&ev.target?.id==='cloudEmailLink'){
       ev.preventDefault();ev.target.closest('.setting-block')?.querySelector('[data-cloud-verify-link]')?.click();
     }

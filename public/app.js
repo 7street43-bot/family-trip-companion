@@ -416,7 +416,7 @@
   function stopTitle(s) {
     if (s.entityId) return getEntity(s.entityId)?.name || s.customTitle || '已移除項目';
     if (s.externalPlace) return placeName(s.externalPlace) || s.customTitle || 'Google 臨時地點';
-    return s.customTitle || STOP_LABELS[s.type] || '未命名站點';
+    return s.title || s.customTitle || STOP_LABELS[s.type] || '未命名站點';
   }
 
   function renderHome() {
@@ -1686,7 +1686,7 @@
     return `${offlineBanner()}<div class="page-title-row"><div><button class="btn small" data-back-trips>‹ 所有行程</button><h1 class="page-title" style="margin-top:12px">${esc(t.title)}</h1><p class="page-subtitle">${esc(fmtDate(t.date))}・${stops.length} 站</p></div><div class="trip-head-actions"><button class="btn primary small" data-trip-companion="${esc(t.id)}">出遊模式</button><button class="btn soft small" data-trip-journal-draft="${esc(t.id)}">整理日誌</button><button class="btn soft small" data-edit-trip="${esc(t.id)}">編輯</button></div></div>
       <div class="stat-row"><span class="stat-pill">${stops.length} 站</span><span class="stat-pill">開始 ${esc(t.startTime||'09:00')}</span>${t.notes?`<span class="stat-pill">有備註</span>`:''}</div>
       ${t.scheduleDirty?`<div class="schedule-warning"><div><strong>站點順序已變更</strong><small>目前時間可能還是舊順序。</small></div><button class="btn small" data-reschedule-trip="${esc(t.id)}">重新排時間</button></div>`:''}
-      ${stops.length?`<div class="timeline" id="stopList">${stops.map(s=>stopRow(s,t)).join('')}</div><div class="helper trip-time-note">自動時間使用站點直線距離分級估算交通緩衝，不代表實際車程；手動輸入的時間會鎖定保留。</div>`:`<div class="empty-state"><div class="empty-icon">＋</div><h3>還沒有站點</h3><p>可以先加「出發」「午餐」「景點」等空站，再慢慢補資料。</p></div>`}
+      ${stops.length?`<div class="timeline" id="stopList">${stops.map(s=>stopRow(s,t)).join('')}</div><div class="helper trip-time-note">自動時間使用站點直線距離分級估算交通緩衝，不代表實際車程；手動輸入的時間會鎖定保留。</div>`:`<div class="empty-state"><div class="empty-icon">＋</div><h3>還沒有站點</h3><p>可以先加「出發」「午餐」「景點」等空站，再慢慢補資料。</p>${String(t.notes||'').trim()?`<button class="btn primary" data-import-trip-notes="${esc(t.id)}">將既有備註整理成站點</button>`:''}</div>`}
       <div class="trip-add-panel"><strong>快速加入</strong><div class="trip-add-grid"><button class="btn" data-trip-quick-type="attraction" data-trip-id="${esc(t.id)}">＋ 景點</button><button class="btn" data-trip-quick-type="restaurant" data-trip-id="${esc(t.id)}">＋ 餐廳</button><button class="btn" data-trip-quick-type="hotel" data-trip-id="${esc(t.id)}">＋ 住宿</button><button class="btn" data-trip-quick-simple="custom" data-trip-id="${esc(t.id)}">＋ 自訂</button></div><div class="trip-add-secondary"><button class="btn ghost small" data-add-stop="${esc(t.id)}">完整新增</button><button class="btn ghost small" data-reschedule-trip="${esc(t.id)}">自動排時間</button>${nextStop(t)?`<button class="btn" data-plan-b-search="${esc(nextStop(t).id)}">找 Plan B</button><button class="btn primary small" data-nav-next="${esc(t.id)}">導航下一站</button>`:''}</div></div>`;
   }
 
@@ -3323,6 +3323,8 @@
       if(bootstrap)bootstrap.style.display=status.authenticated?'':'none';
       if(sync)sync.style.display=status.authenticated?'':'none';
       if(signout)signout.style.display=status.authenticated?'':'none';
+      const passwordSetup=login?.closest('.setting-block')?.querySelector('[data-password-setup-ui]');
+      if(passwordSetup)passwordSetup.hidden=!(status.configured&&status.originMatch!==false&&status.authenticated);
       if(gate)gate.style.display=status.configured?'':'none';
     }catch(err){root.innerHTML=`<strong>Cloud Sync：</strong>檢查失敗<br><small>${esc(err.message||String(err))}</small>`;}
   }
@@ -3403,11 +3405,11 @@
     if (t.matches('[data-view-jump]')) { state.selectedTripId=null; state.tripCompanion=false; return setView(t.dataset.viewJump); }
     if (t.matches('[data-open-entity]')) { if(ev.target.closest('[data-favorite]'))return; return setView('detail',{entityId:t.dataset.openEntity}); }
     if (t.matches('[data-back-explore]')) return setView('explore');
-    if (t.matches('[data-open-trip]')) { state.selectedTripId=t.dataset.openTrip; state.tripCompanion=false; return setView('trips',{tripId:t.dataset.openTrip}); }
+    if (t.matches('[data-open-trip]')) { const candidate=state.itineraries.find(x=>x.id===t.dataset.openTrip); if(candidate?.model==='itinerary-v2'&&window.TwinItineraryV2)return enterSimpleTrip(()=>window.TwinItineraryV2.openTrip(candidate.id)); state.selectedTripId=t.dataset.openTrip; state.tripCompanion=false; return setView('trips',{tripId:t.dataset.openTrip}); }
     if (t.matches('[data-open-trip-normal]')) { state.selectedTripId=t.dataset.openTripNormal; state.tripCompanion=false; return setView('trips',{tripId:t.dataset.openTripNormal}); }
     if (t.matches('[data-trip-companion]')) { state.selectedTripId=t.dataset.tripCompanion; state.tripCompanion=true; return setView('trips',{tripId:t.dataset.tripCompanion}); }
     if (t.matches('[data-exit-companion]')) { state.tripCompanion=false; return render(); }
-    if (t.matches('[data-back-trips]')) { state.selectedTripId=null; state.tripCompanion=false; return render(); }
+    if (t.matches('[data-back-trips]')) { state.selectedTripId=null; state.tripCompanion=false; return enterSimpleTrip(()=>window.TwinItineraryV2.open()); }
     if (t.matches('[data-add-entity]')) return entityForm();
     if (t.matches('[data-explore-google]')) return exploreGoogleModal();
     if (t.matches('[data-explore-manual]')) return entityForm(null,{prefill:{name:state.explore.query.trim().slice(0,100),type:state.explore.type}});
@@ -3475,7 +3477,8 @@
     }
     if (t.matches('[data-complete-stop]')) { const trip=state.itineraries.find(x=>x.id===state.selectedTripId),s=trip?.stops?.find(x=>x.id===t.dataset.completeStop);if(!trip||!s)return;const sid=s.id;s.done=true;s.completedAt=new Date().toISOString();trip.updatedAt=new Date().toISOString();await TwinDB.put('itineraries',trip);await reloadData();render();toast('已完成這一站','復原',async()=>{const fresh=await TwinDB.get('itineraries',trip.id),row=fresh?.stops?.find(x=>x.id===sid);if(!fresh||!row)return;row.done=false;row.completedAt='';fresh.updatedAt=new Date().toISOString();await TwinDB.put('itineraries',fresh);await reloadData();render();toast('已復原');},6000);return; }
     if (t.matches('[data-nearby]')) { if(!navigator.geolocation){toast('此裝置不支援定位');return;} navigator.geolocation.getCurrentPosition(pos=>{state.explore.userPos={lat:pos.coords.latitude,lng:pos.coords.longitude};state.explore.nearby=true;render();},()=>toast('無法取得定位，請檢查瀏覽器權限')); return; }
-    if (t.matches('[data-new-trip]')) return tripForm();
+    if (t.matches('[data-new-trip]')) return enterSimpleTrip(()=>window.TwinItineraryV2.startFlex());
+    if (t.matches('[data-import-trip-notes]')) return enterSimpleTrip(()=>window.TwinItineraryV2.importLegacyNotes(t.dataset.importTripNotes));
     if (t.matches('[data-edit-trip]')) return tripForm(state.itineraries.find(x=>x.id===t.dataset.editTrip));
     if (t.matches('[data-delete-trip]')) { const trip=state.itineraries.find(x=>x.id===t.dataset.deleteTrip); if(trip&&confirm(`刪除行程「${trip.title}」？`)){await TwinDB.remove('itineraries',trip.id);await reloadData();closeModal();state.selectedTripId=null;render();toast('行程已刪除');}return; }
     if (t.matches('[data-add-stop]')) return addStopForm(t.dataset.addStop);

@@ -1,7 +1,7 @@
 {
-  "version": "4.5.0-personal-v1.3.1",
-  "cache": "twin-trip-personal-v1.3.1",
-  "builtAt": "2026-12-24",
+  "version": "4.5.0-personal-v1.3.2",
+  "cache": "twin-trip-personal-v1.3.2",
+  "builtAt": "2026-12-25",
   "channel": "PERSONAL",
-  "previewFeature": "pwa-email-link"
+  "previewFeature": "single-day-import-app-password"
 }

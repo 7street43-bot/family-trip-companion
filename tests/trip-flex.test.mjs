@@ -47,3 +47,26 @@ test('journal copies only actual visited introductions while plan and skipped in
  assert.doesNotMatch(draft.summary,/example.test\/park|example.test\/other/);
  assert.equal(plan[0].stops[0].status,'pending');
 });
+
+test('single-day LINE paste parses four stops and exact link/booking note',()=>{
+ const days=parseFlexText('早餐後出發，預計1000\n1130測試動物園 (車程1h30min)\n午餐：測試午餐餐廳：https://example.test/lunch  提前訂位\n1730 測試晚餐 Brasserie (https://example.test/dinner/)','2030-01-27');
+ assert.equal(days.length,1);const stops=days[0].stops;
+ assert.deepEqual(stops.map(s=>[s.title,s.time]),[['出發','10:00'],['測試動物園','11:30'],['測試午餐餐廳','午餐'],['測試晚餐 Brasserie','17:30']]);
+ assert.equal(stops[0].note,'早餐後');assert.match(stops[1].note,/1h30min/);
+ assert.equal(stops[2].url,'https://example.test/lunch');assert.match(stops[2].note,/提前訂位/);
+ assert.equal(stops[3].url,'https://example.test/dinner/');
+ assert.ok(validateDays(days));
+});
+test('zero-stop legacy note conversion prepares the existing ID and original notes without writing',async()=>{
+ const {legacyNotesFlex}=await import('../public/trip-flex-ui.mjs');
+ const legacy={id:'trip-fixture',title:'舊行程',date:'2030-01-27',startTime:'10:00',mode:'day',notes:'1000 出發\n1130 動物園',stops:[],createdAt:'2029-01-01T00:00:00Z',updatedAt:'2029-01-02T00:00:00Z',participants:['fixture']};
+ const draft=legacyNotesFlex(legacy);
+ assert.equal(draft.base,legacy.updatedAt);
+ assert.equal(draft.text,legacy.notes);
+ assert.throws(()=>legacyNotesFlex({...legacy,stops:[{id:'old'}]}));
+ assert.throws(()=>legacyNotesFlex({...legacy,notes:''}));
+ assert.equal(draft.trip.id,legacy.id);
+ assert.equal(draft.start,legacy.date);
+ assert.deepEqual(draft.trip.participants,legacy.participants);
+ assert.equal(legacy.stops.length,0);
+});

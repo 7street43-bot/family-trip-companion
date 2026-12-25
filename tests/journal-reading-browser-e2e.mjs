@@ -31,7 +31,7 @@ async function device(width,height,phone){
 try{
  const desktop=await device(1280,900,false), p=desktop.page;
  await p.getByRole('button',{name:'行程',exact:true}).click();
- await p.getByRole('button',{name:'貼上／多日行程',exact:true}).click();
+ await p.getByRole('button',{name:'貼上文字／單日或多日',exact:true}).click();
  await p.locator('#flexTitle').fill('兩日家庭出遊（模擬）');
  await p.locator('#flexStart').fill('2030-06-15');
  await p.locator('#flexText').fill('1200 接小孩-->買午餐-->1430 測試動物園(車程2小時22分)：https://example.com/park\n1600 測試飯店：https://example.com/hotel\n晚餐：測試晚餐餐廳\n晚餐後：1、夜景。2、夜市。3、遊戲室。\n第二日\n早餐後 測試兒童樂園\n午餐：測試午餐餐廳 https://example.com/food 或園內餐廳\n午後最晚玩到1600要返程。1830前到家');
