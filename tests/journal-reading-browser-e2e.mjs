@@ -9,7 +9,7 @@ const mockPhoto='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www
 async function device(width,height,phone){
  const ctx=await browser.newContext({viewport:{width,height},isMobile:phone,hasTouch:phone,serviceWorkers:'allow'});
  await ctx.route(u=>u.origin!==base,r=>r.abort());
- await ctx.route('**/journal-browser.mjs',r=>r.fulfill({contentType:'application/javascript',body:`const status={configured:true,authenticated:true,originMatch:true};const b={init:async()=>status,getStatus:async()=>status,queueScope:async()=>'fixture-user:fixture-workspace',listEntries:async(o={})=>window.fixtureJournalList(o),createEntry:async(input,opts)=>window.fixtureJournalCreate(input,opts),getEntry:async(id)=>({entry:(await window.fixtureJournalList({})).find(r=>r.id===id),media:[{id:'fixture-media',upload_state:'ready',storage_path:'fixture',version:1,sort_order:1}],blocks:[]}),mediaSignedUrl:async()=>window.fixturePhoto(),updateEntry:async(id,version,patch)=>window.fixtureJournalUpdate(id,version,patch)};window.TwinJournal=b;export default b;`}));
+ await ctx.route('**/journal-browser.mjs',r=>r.fulfill({contentType:'application/javascript',body:`const status={configured:true,authenticated:true,originMatch:true};const b={init:async()=>status,getStatus:async()=>status,queueScope:async()=>'fixture-user:fixture-workspace',listEntries:async(o={})=>window.fixtureJournalList(o),createEntry:async(input,opts)=>window.fixtureJournalCreate(input,opts),getEntry:async(id)=>({entry:(await window.fixtureJournalList({})).find(r=>r.id===id),media:[{id:'fixture-media',upload_state:'ready',storage_path:'fixture',version:1,sort_order:1,taken_at:'2030-06-15T02:00:00Z'},{id:'fixture-media-2',upload_state:'ready',storage_path:'fixture2',version:1,sort_order:2,taken_at:'2030-06-16T02:00:00Z'},{id:'fixture-media-3',upload_state:'ready',storage_path:'fixture3',version:1,sort_order:3}],blocks:[]}),mediaSignedUrl:async()=>window.fixturePhoto(),updateEntry:async(id,version,patch)=>window.fixtureJournalUpdate(id,version,patch)};window.TwinJournal=b;export default b;`}));
 
  const page=await ctx.newPage();page.on('pageerror',e=>errors.push(String(e)));
  await page.exposeFunction('fixturePhoto',()=>mockPhoto);
@@ -104,7 +104,13 @@ try{
  const [popup]=await Promise.all([m.waitForEvent('popup'),m.getByRole('link',{name:'測試飯店，開啟介紹網頁'}).click()]);
  await popup.getByText('Fixture hotel introduction').waitFor();
  assert.equal(popup.url(),'https://example.com/hotel');await popup.close();
- await m.locator('#journalReadView img').waitFor();
+ await m.locator('#journalCoverPhoto img').waitFor();
+ await m.locator('#journalMediaSection .journal-photo-day').nth(2).waitFor();
+ assert.equal(await m.locator('#journalMediaSection .journal-photo-day').count(),3);
+ assert.match(await m.locator('#journalMediaSection').innerText(),/2030\/06\/15[\s\S]*2030\/06\/16[\s\S]*日期未記錄/);
+ await m.getByRole('button',{name:'放大日誌封面'}).click();await m.locator('.journal-photo-dialog img').waitFor();
+ await m.locator('.journal-photo-dialog').getByRole('button',{name:'關閉'}).click();await m.locator('.journal-photo-dialog').waitFor({state:'detached'});
+
  assert.equal(await m.locator('#journalReadView [data-media-delete]').count(),0);
  assert.equal(await m.locator('#journalReadView input[type=file]').count(),0);
  await m.screenshot({path:'/tmp/family-v13-saved-top.png'});

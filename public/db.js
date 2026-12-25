@@ -136,5 +136,23 @@
     }
   }
 
-  window.TwinDB = { openDB, getAll, get, put, remove, replaceStore, bulkPut, snapshot, atomicImport };
+  // Atomic, additive profile creation; concurrent first-use does not overwrite existing lists.
+  async function initPackProfile(profile, items) {
+    const db=await openDB(),tx=db.transaction('settings','readwrite'),done=txDone(tx);
+    try{
+      const settings=tx.objectStore('settings');
+      if(!await reqP(settings.get(profile.key))){
+        for(const item of items){const key='packProfileItem:'+item.id;if(!await reqP(settings.get(key)))settings.put({key,value:item});}
+        settings.put(profile);
+      }
+      await done;
+    }catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
+  }
+  async function writePackChecks(rows, context=null, profileId='day'){
+    const db=await openDB(),tx=db.transaction(['settings','packState'],'readwrite'),done=txDone(tx);
+    try{for(const row of rows){if(profileId==='day')tx.objectStore('packState').put(row);else tx.objectStore('settings').put({key:'packProfileCheck:'+row.itemId,value:row});}if(context)tx.objectStore('settings').put(context);await done;}
+    catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
+  }
+
+  window.TwinDB = { openDB, getAll, get, put, remove, replaceStore, bulkPut, snapshot, atomicImport, initPackProfile, writePackChecks };
 })();

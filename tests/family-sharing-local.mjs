@@ -133,6 +133,24 @@ try{
  assert.equal((await a.local.get('itineraries','between-pull-and-push'))?.title,'另一裝置在中間寫入','the client must not skip an unseen remote row when its own push receives a newer sequence');
  const desktop=device(owner), phone=device(owner);
  await desktop.cloud.syncNow();await phone.cloud.syncNow();
+ // v1.5: new lists use individual settings records, old day stores remain unchanged.
+ const profile={key:'packProfile:multi',value:{name:'多日遊'}},item={key:'packProfileItem:pack-multi-x',value:{id:'pack-multi-x',profileId:'multi',label:'睡衣',cat:'住宿',order:1}},check={key:'packProfileCheck:pack-multi-x',value:{itemId:'pack-multi-x',checked:true}};
+ await desktop.local.put('packItems',{id:'legacy-day-item',label:'水壺',order:1});
+ await desktop.local.put('packState',{itemId:'legacy-day-item',checked:true});
+ for(const row of [profile,item,check])await desktop.local.put('settings',row);
+ await desktop.cloud.syncNow();await phone.cloud.syncNow();
+ assert.deepEqual(await phone.local.get('settings',profile.key),profile);
+ assert.deepEqual(await phone.local.get('settings',item.key),item);
+ assert.deepEqual(await phone.local.get('settings',check.key),check);
+ assert.equal((await phone.local.get('packState','legacy-day-item')).checked,true);
+ // Old app resetting only packState cannot clear multi list; simultaneous edits to different lists remain independent.
+ await phone.local.put('packState',{itemId:'legacy-day-item',checked:false});
+ await desktop.local.put('settings',{...item,value:{...item.value,label:'換洗睡衣'}});
+ await phone.cloud.syncNow();await desktop.cloud.syncNow();await phone.cloud.syncNow();
+ assert.equal((await desktop.local.get('packState','legacy-day-item')).checked,false);
+ assert.equal((await phone.local.get('settings',item.key)).value.label,'換洗睡衣');
+ assert.equal((await phone.local.get('settings',check.key)).value.checked,true);
+ console.log('PASS: actual sync client + isolated PostgreSQL, legacy day and multi settings independent; same-account roundtrip');
  const plan=parseFlexText('Day 1\n14:30 動物園\nDay 2\n上午 遊樂園','2030-06-15');
  const trip=projectFlex(createTrip({title:'雙日測試',date:'2030-06-15'}),plan);
  await desktop.local.put('itineraries',trip);await desktop.cloud.syncNow();await phone.cloud.syncNow();

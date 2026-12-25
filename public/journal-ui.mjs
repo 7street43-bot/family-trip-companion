@@ -73,7 +73,7 @@ async function flushQueue(){
 }
 
 
-function statusHtml(){const s=state.status||{};if(!s.configured)return `<div class="journal-alert error">Journal 雲端設定尚未就緒。${s.error?` ${esc(s.error)}`:''}</div>`;if(!s.originMatch)return `<div class="journal-alert">目前是 Preview。可以驗收新增、搜尋、編輯與照片介面，但不讀寫正式家庭日誌。</div>`;if(!s.authenticated)return `<div class="journal-alert">尚未登入。使用與收藏、行程相同的帳號，即可儲存日誌和照片。<div class="journal-actions"><button class="journal-primary" data-journal-login>前往 Email 登入</button></div></div>`;return state.pending.length?`<div class="journal-alert good"><span class="journal-pending">${state.pending.length} 筆待同步</span></div>`:'';}
+function statusHtml(){const s=state.status||{};if(!s.configured)return `<div class="journal-alert error">日誌雲端尚未連線。${s.error?` ${esc(s.error)}`:''}</div>`;if(!s.originMatch)return `<div class="journal-alert">目前是測試版，不讀寫正式家庭日誌。</div>`;if(!s.authenticated)return `<div class="journal-alert">尚未登入。使用與收藏、行程相同的帳號，即可儲存日誌和照片。<div class="journal-actions"><button class="journal-primary" data-journal-login>前往帳號登入</button></div></div>`;return state.pending.length?`<div class="journal-alert good"><span class="journal-pending">${state.pending.length} 筆待同步</span></div>`:'';}
 function quickForm(){
   const d=state.draft||normalizeTripDraft({});
   return `<form id="journalQuickForm" class="journal-quick simple-journal">
@@ -104,10 +104,10 @@ function entryButton(e){
 function searchResultsHtml(){
   const result=state.searchQuery?state.searchResults:state.recent;
   let body='';
-  if(!state.status?.originMatch)body='<div class="journal-empty">Preview 不讀正式日誌資料。</div>';
+  if(!state.status?.originMatch)body='<div class="journal-empty">測試版不讀取正式日誌資料。</div>';
   else if(!state.status?.authenticated)body='<div class="journal-empty">登入後會顯示你的日誌。</div>';
   else if(!result.length)body=state.searchQuery?'<div class="journal-empty">找不到符合的日誌。</div>':'<div class="journal-empty">還沒有日誌。先新增第一篇。</div>';
-  else body='<div class="journal-list">'+result.map(entryButton).join('')+'</div>';
+  else body='<div class="journal-list">'+groupHistory(result).map(group=>'<section class="journal-month"><header><strong>'+esc(/^\d{4}-\d{2}$/.test(group.key)?group.key.slice(0,4)+' 年 '+Number(group.key.slice(5))+' 月':'未分類日期')+'</strong><small>'+group.items.length+' 篇</small></header>'+group.items.map(entryButton).join('')+'</section>').join('')+'</div>';
   return '<div class="journal-section-title"><h3>'+(state.searchQuery?'搜尋結果':'最近日誌')+'</h3><span>'+result.length+' 篇</span></div>'+body;
 }
 function simpleSearchHtml(){
@@ -139,10 +139,10 @@ function readingHtml(e,{preview=false,planned=false}={}){
  const places=extractPlaces(e),sections=journalReadingSections(e.summary,places,visibleTags(e.tags).includes('行程日誌')),days=sections.filter(s=>s.date);
  const date=days.length>1?fmtDate(days[0].date)+' ～ '+fmtDate(days.at(-1).date):fmtDate(e.entry_date);
  const counts=sections.reduce((n,s)=>n+s.items.filter(i=>i.kind==='stop').length,0);
- const detail=sections.map((s,i)=>'<section class="journal-memory-day">'+(s.date?'<header class="journal-day-head"><span>DAY '+(days.indexOf(s)+1)+'</span><h4>'+esc(fmtDate(s.date))+'</h4></header>':'')+'<div class="journal-memory-lines">'+s.items.map(item=>item.kind==='stop'?'<div class="journal-memory-stop"><span class="journal-timeline-dot" aria-hidden="true"></span><div><small>'+esc(item.time||'彈性時間')+'</small>'+stopReadTitle(item)+(item.note?'<p>'+esc(item.note)+'</p>':'')+'</div></div>':'<div class="journal-memory-note">'+esc(item.text)+'</div>').join('')+'</div></section>').join('');
+ const detail=sections.map((s,i)=>'<section class="journal-memory-day">'+(s.date?'<header class="journal-day-head"><span>第 '+(days.indexOf(s)+1)+' 天</span><h4>'+esc(fmtDate(s.date))+'</h4></header>':'')+'<div class="journal-memory-lines">'+s.items.map(item=>item.kind==='stop'?'<div class="journal-memory-stop"><span class="journal-timeline-dot" aria-hidden="true"></span><div><small>'+esc(item.time||'彈性時間')+'</small>'+stopReadTitle(item)+(item.note?'<p>'+esc(item.note)+'</p>':'')+'</div></div>':'<div class="journal-memory-note">'+esc(item.text)+'</div>').join('')+'</div></section>').join('');
  return '<article id="journalReadView" class="journal-memory" aria-label="旅遊日誌閱讀">'+
   '<div class="journal-reading-toolbar"><button class="journal-secondary" type="button" '+(preview?'data-journal-preview-back':'data-journal-back')+'>'+ (preview?'‹ 返回行程':'‹ 返回日誌')+'</button>'+(preview?'':'<button class="journal-primary" type="button" data-journal-edit>編輯日誌</button>')+'</div>'+
-  (!preview&&state.message?'<div class="journal-alert '+esc(state.messageType)+'">'+esc(state.message)+'</div>':'')+'<div class="journal-memory-hero"><div class="journal-memory-kicker">'+(preview?'預覽 · 不會儲存':'雙寶旅行回憶')+'</div><h3>'+esc(entryLabel(e))+'</h3><p>'+esc(date)+'</p><div class="journal-memory-meta">'+(days.length?'<span>'+days.length+' 天</span>':'')+(counts?'<span>'+counts+(planned?' 個規劃站點':' 個到訪站點')+'</span>':'')+'</div></div>'+
+  (!preview&&state.message?'<div class="journal-alert '+esc(state.messageType)+'">'+esc(state.message)+'</div>':'')+'<div class="journal-memory-hero">'+(!preview?'<div class="journal-cover-photo" id="journalCoverPhoto" data-entry-id="'+esc(e.id)+'" hidden></div>':'')+'<div class="journal-memory-hero-copy"><div class="journal-memory-kicker">'+(preview?'預覽 · 不會儲存':'雙寶旅行回憶')+'</div><h3>'+esc(entryLabel(e))+'</h3><p>'+esc(date)+'</p><div class="journal-memory-meta">'+(days.length?'<span>'+days.length+' 天</span>':'')+(counts?'<span>'+counts+(planned?' 個規劃站點':' 個到訪站點')+'</span>':'')+'</div></div></div>'+
   (preview?'<p class="journal-preview-notice">'+(planned?'這是根據原始計畫產生的預覽，尚未實際到訪。':'這是已勾選實際到訪的預覽，不會修改或儲存日誌。')+'</p>':'')+
   '<div class="journal-memory-content"><h4 class="journal-content-heading">'+(days.length?(planned?'每日規劃':'旅行足跡與回憶'):'旅行心得')+'</h4>'+(detail||'<p class="journal-empty">還沒有紀錄。</p>')+'</div>'+
   (!preview?'<section id="journalMediaSection" class="journal-media-section journal-reading-media" data-read-only="true" data-entry-id="'+esc(e.id)+'"></section>':'<div class="journal-preview-photo">旅行照片可在正式日誌中加入。</div>')+
