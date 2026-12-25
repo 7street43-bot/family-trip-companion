@@ -1,4 +1,5 @@
-import {newFlex,legacyNotesFlex,existingFlex,renderFlex,flexInput,flexAction} from './trip-flex-ui.mjs';
+import {newFlex,legacyNotesFlex,existingFlex,renderFlex,flexInput,flexAction,persistFlex} from './trip-flex-ui.mjs';
+import {addSavedPlace} from './trip-flex-core.mjs';
 import {markTripDirty,syncLabel,retryTripSync} from './trip-flex-sync.mjs';
 import {journalStopLine,journalIntroUrl,journalEntityIntro} from './journal-reader-core.mjs';
 import {makeSimpleDraft,visitStatus,isVisitDate,stopForStorage} from './mobile-simple-plan.mjs';
@@ -29,6 +30,7 @@ const nav = document.getElementById('bottomNav');
 const ui = {
   screen: 'list',
   flex: null,
+  savedAdd: null,
   simple: null,
   legacy: [],
   navigation: 0,
@@ -329,7 +331,7 @@ async function toggleDayStop(id,button) {
 function render() {
   if (!root) return;
   setNavActive();
-  root.innerHTML = ui.screen === 'flex' ? renderFlex(ui.flex) : ui.screen === 'simple' ? renderSimplePick() : ui.screen === 'create' ? renderCreate() : ui.screen === 'pick' ? renderPick() : ui.screen === 'arrange' ? renderArrange() : ui.screen === 'day' ? renderDay() : renderList();
+  root.innerHTML = ui.screen === 'saved-add' ? renderSavedAdd() : ui.screen === 'flex' ? renderFlex(ui.flex) : ui.screen === 'simple' ? renderSimplePick() : ui.screen === 'create' ? renderCreate() : ui.screen === 'pick' ? renderPick() : ui.screen === 'arrange' ? renderArrange() : ui.screen === 'day' ? renderDay() : renderList();
   ui.mounted = true;
 }
 
@@ -430,11 +432,51 @@ function useSimpleAnchor(candidate){
   window.scrollTo({top:0,behavior:'instant'});
 }
 
+function renderSavedAdd(){
+ const a=ui.savedAdd,days=a.trip.flex.planDays,d=days.find(x=>x.id===a.dayId)||days[0];
+ return `<section class="it2-page it2-flow" data-it2-screen="saved-add">
+ <button class="it2-back" data-it2-saved-cancel>‹ 返回行程</button>
+ ${pageHead('加入收藏景點',a.trip.title)}<div class="it2-form-card">
+ <h2>${esc(a.entity.name)}</h2><label>安排在哪一天？<select id="savedAddDay">${days.map((x,i)=>`<option value="${esc(x.id)}" ${x.id===d.id?'selected':''}>Day ${i+1} · ${esc(x.date)}</option>`).join('')}</select></label>
+ <label>放在什麼位置？<select id="savedAddBefore">${d.stops.map((x,i)=>`<option value="${esc(x.id)}" ${a.beforeId===x.id?'selected':''}>第 ${i+1} 站之前：${esc(x.time?x.time+' ':'')}${esc(x.title)}</option>`).join('')}<option value="" ${!a.beforeId?'selected':''}>當天最後一站</option></select></label>
+ <label>時間（可留空）<input id="savedAddTime" value="${esc(a.time)}" placeholder="例如：早餐後、09:30"></label>
+ <label>安排方式<select id="savedAddKind"><option value="main" ${!a.alternative?'selected':''}>主要站點</option><option value="alt" ${a.alternative?'selected':''}>備選景點（有空再去）</option></select></label>
+ ${a.trip.flex.actualDays?'<small>出遊模式也會新增為待出發，已回報的進度不變。</small>':''}
+ <p role="alert">${esc(a.error||'')}</p><button class="it2-btn it2-btn-primary it2-btn-block" data-it2-saved-confirm ${ui.busy?'disabled':''}>確認加入並儲存</button></div></section>`;
+}
+async function confirmSavedAdd(){
+ if(ui.busy||ui.screen!=='saved-add')return;
+ const a=ui.savedAdd,navToken=ui.navigation;
+ ui.busy=true;a.error='';render();
+ try{
+  const added=addSavedPlace(a.trip.flex.planDays,a.trip.flex.actualDays,a.entity,a);
+  const f=existingFlex(a.trip);f.plan=added.plan;f.actual=added.actual;f.dirty=true;
+  await persistFlex(f);
+  const fresh=await TwinDB.get('itineraries',a.trip.id);
+  if(!fresh?.flex?.planDays?.find(d=>d.id===a.dayId)?.stops.some(s=>s.id===added.stop.id))throw Error('儲存尚未確認，請重新開啟行程核對。');
+  if(navToken!==ui.navigation)return;
+  ui.savedAdd=null;ui.flex=existingFlex(fresh);ui.flex.notice='已加入「'+a.entity.name+'」・'+fresh.flex.planDays.find(d=>d.id===a.dayId).date+(a.alternative?'・備選':'・主要站點');
+  ui.screen='flex';render();
+  root.querySelector('[data-flex-stop="'+CSS.escape(added.stop.id)+'"]')?.scrollIntoView({block:'center'});
+ }catch(err){if(navToken===ui.navigation){a.error=err.message||'未完成儲存，請再試一次。';render();}}
+ finally{ui.busy=false;if(ui.screen==='saved-add'&&navToken===ui.navigation)render();}
+}
 async function planFromEntity(entityId,tripId=''){
   if(tripId){
+    const navigation=++ui.navigation;
+    await loadData();
+    if(navigation!==ui.navigation)return;
+    const trip=ui.trips.find(t=>t.id===tripId),entity=ui.entities.find(e=>e.id===entityId);
+    if(!trip||!entity)throw Error('行程或收藏已變更');
+    if(trip.flex?.version===1){
+      const day=trip.flex.planDays[0];if(!day)throw Error('行程沒有日期');
+      ui.draft=null;ui.flex=null;ui.savedAdd={trip,entity,dayId:day.id,beforeId:'',time:'',alternative:false,error:''};
+      ui.screen='saved-add';render();window.scrollTo({top:0,behavior:'instant'});return;
+    }
     await openTrip(tripId);
-    const candidate=candidateFromEntity(ui.entities.find(e=>e.id===entityId));
-    if(!candidate||!ui.draft)return;
+    if(ui.draft?.id!==tripId||ui.screen!=='arrange')return;
+    const candidate=candidateFromEntity(entity);
+    if(!candidate)return;
     seedCandidates([candidate]);ui.selectedKeys=toggleSelectionOrder(ui.selectedKeys,candidate.key,true);
     materializeSelected();ui.screen='arrange';render();
     return;
@@ -598,6 +640,8 @@ async function deleteTrip(id) {
 function onRootClick(event) {
   const button = event.target.closest('button');
   if (!button || !root?.contains(button)) return;
+  if(button.matches('[data-it2-saved-confirm]'))return void confirmSavedAdd();
+  if(button.matches('[data-it2-saved-cancel]'))return void openTrip(ui.savedAdd.trip.id);
   if(button.matches('[data-it2-delete-trip]'))return void deleteTrip(button.dataset.it2DeleteTrip);
   if(button.matches('[data-it2-retry-sync]'))return retryTripSync();
   if(button.matches('[data-flex-new]'))return startFlex();
@@ -694,6 +738,14 @@ function onRootClick(event) {
 }
 
 function onRootInput(event) {
+  if(ui.screen==='saved-add'&&ui.savedAdd){
+    const a=ui.savedAdd,t=event.target;
+    if(t.id==='savedAddDay'){a.dayId=t.value;a.beforeId='';render();}
+    if(t.id==='savedAddBefore')a.beforeId=t.value;
+    if(t.id==='savedAddTime')a.time=t.value;
+    if(t.id==='savedAddKind')a.alternative=t.value==='alt';
+    return;
+  }
   if(ui.screen==='flex'&&ui.flex){flexInput(ui.flex,event);return;}
   if(ui.screen==='arrange'&&ui.draft){
     if(event.target?.matches('[data-simple-date]')&&event.target.value)ui.draft.date=event.target.value;

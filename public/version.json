@@ -1,7 +1,7 @@
 {
-  "version": "4.5.0-personal-v1.3.4",
-  "cache": "twin-trip-personal-v1.3.4",
+  "version": "4.5.0-personal-v1.3.5",
+  "cache": "twin-trip-personal-v1.3.5",
   "builtAt": "2026-12-25",
   "channel": "PERSONAL",
-  "previewFeature": "trip-delete-entry"
+  "previewFeature": "saved-place-to-daily-trip"
 }

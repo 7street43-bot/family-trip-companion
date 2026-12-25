@@ -3102,7 +3102,7 @@
     let t=await TwinDB.get('itineraries',tripId).catch(()=>null),e=getEntity(entityId);if(!t||!e)return;
     if(t.model==='itinerary-v2'){
       if(!window.TwinItineraryV2?.planFromEntity)return toast('請重新開啟 App 後再試');
-      closeModal();return TwinItineraryV2.planFromEntity(entityId,tripId);
+      closeModal();return enterSimpleTrip(()=>TwinItineraryV2.planFromEntity(entityId,tripId));
     }
     if((t.stops||[]).some(st=>st.entityId===entityId) && !confirm(`「${e.name}」已在這趟行程裡。仍要再加入一次嗎？`)) return;
     const distance=distanceWarningForTrip(t,e);if(Number.isFinite(distance)&&distance>=80&&!confirm(`距上一個可定位站點約 ${Math.round(distance)} km，仍要加入嗎？`))return;
