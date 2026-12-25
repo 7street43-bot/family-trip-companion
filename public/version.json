@@ -1,7 +1,7 @@
 {
-  "version": "4.5.0-personal-v1.3.2",
-  "cache": "twin-trip-personal-v1.3.2",
+  "version": "4.5.0-personal-v1.3.3",
+  "cache": "twin-trip-personal-v1.3.3",
   "builtAt": "2026-12-25",
   "channel": "PERSONAL",
-  "previewFeature": "single-day-import-app-password"
+  "previewFeature": "google-account-login"
 }

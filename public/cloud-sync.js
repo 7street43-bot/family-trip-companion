@@ -19,6 +19,7 @@
   const LOCAL_STORES = ['entities','packItems','packState','itineraries','settings'];
   const ALLOWED_STORES = new Set([...LOCAL_STORES,'journals']);
   const META_KEY = 'cloudSyncV1';
+  const GOOGLE_PENDING_KEY='twinGoogleLoginPending', GOOGLE_ERROR_KEY='twinGoogleLoginError';
   const BACKUP_KEY = 'preCloudSyncBackup';
   const ACCOUNT_BACKUP_PREFIX = 'cloudAccountSwitchBackup';
   const WORKSPACE_BACKUP_PREFIX = 'cloudWorkspaceSwitchBackup';
@@ -49,8 +50,23 @@
       const { data, error } = await STATE.client.auth.getSession();
       if (error) throw error;
       await loadMeta();
-      if (data?.session?.user) await enforceAccountBoundary(data.session.user);
-      return { configured:true, authenticated:!!data?.session, user:data?.session?.user || null, siteOrigin:cfg.siteOrigin, originMatch:location.origin===cfg.siteOrigin };
+      let session=data?.session||null;
+      // A Google redirect may return a different account. Verify against the
+      // device's established owner before any local data boundary or sync runs.
+      let googlePending=null;
+      try { googlePending=JSON.parse(sessionStorage.getItem(GOOGLE_PENDING_KEY)||'null'); } catch (_) {}
+      if(googlePending){
+        try{sessionStorage.removeItem(GOOGLE_PENDING_KEY);}catch(_){}
+        const expected=googlePending.userId;
+        if(session?.user && expected && String(session.user.id)!==String(expected)){
+          const signedOut=await STATE.client.auth.signOut({scope:'local'});
+          if(signedOut.error)throw signedOut.error;
+          session=null;
+          try{sessionStorage.setItem(GOOGLE_ERROR_KEY,'google_account_mismatch');}catch(_){}
+        }
+      }
+      if (session?.user) await enforceAccountBoundary(session.user);
+      return { configured:true, authenticated:!!session, user:session?.user || null, siteOrigin:cfg.siteOrigin, originMatch:location.origin===cfg.siteOrigin };
     })().catch(err => {
       STATE.initPromise = null;
       STATE.lastError = err?.message || String(err);
@@ -92,14 +108,21 @@
     const siteOrigin=String(STATE.config?.siteOrigin||'').replace(/\/$/,'');
     if(!siteOrigin) throw new Error('cloud_site_origin_missing');
     if(location.origin!==siteOrigin) throw new Error(`cloud_site_origin_mismatch:${location.origin}`);
-    const target=redirectTo || `${siteOrigin}${location.pathname}`;
-    if(!String(target).startsWith(`${siteOrigin}/`) && String(target)!==siteOrigin) throw new Error('cloud_redirect_origin_rejected');
-    const { data, error } = await c.auth.signInWithOAuth({
-      provider:'google',
-      options:{ redirectTo:target }
-    });
-    if (error) throw error;
-    return data;
+    const target=new URL(redirectTo || `${siteOrigin}${location.pathname}`);
+    if(target.origin!==siteOrigin||target.username||target.password||target.hash)throw new Error('cloud_redirect_origin_rejected');
+    const before=await c.auth.getSession();if(before.error)throw before.error;
+    if(before.data?.session)throw new Error('cloud_auth_already_signed_in');
+    const meta=await loadMeta();
+    // No auth token, password or Google secret is stored here, only the
+    // expected prior account ID and the existing settings re-open flag.
+    try{sessionStorage.setItem(GOOGLE_PENDING_KEY,JSON.stringify({userId:meta.userId||null}));sessionStorage.setItem('twinReopenSyncSettings','1');sessionStorage.removeItem(GOOGLE_ERROR_KEY);}catch(_){throw new Error('google_session_storage_unavailable');}
+    try{
+      const { data, error } = await c.auth.signInWithOAuth({
+        provider:'google', options:{redirectTo:target.href,queryParams:{prompt:'select_account'}}
+      });
+      if(error)throw error;
+      return data;
+    }catch(error){try{sessionStorage.removeItem(GOOGLE_PENDING_KEY);sessionStorage.removeItem('twinReopenSyncSettings');}catch(_){}throw error;}
   }
 
   function emailLoginInput(rawEmail) {
