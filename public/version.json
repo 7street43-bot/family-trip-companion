@@ -1,7 +1,7 @@
 {
-  "version": "4.5.0-personal-v1.3.3",
-  "cache": "twin-trip-personal-v1.3.3",
+  "version": "4.5.0-personal-v1.3.4",
+  "cache": "twin-trip-personal-v1.3.4",
   "builtAt": "2026-12-25",
   "channel": "PERSONAL",
-  "previewFeature": "google-account-login"
+  "previewFeature": "trip-delete-entry"
 }

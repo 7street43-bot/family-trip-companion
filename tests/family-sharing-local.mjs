@@ -143,6 +143,19 @@ try{
  assert.deepEqual(JSON.parse(JSON.stringify(mirrored.flex.planDays)),plan);
  assert.equal(mirrored.flex.actualDays[0].stops[0].status,'skipped');
  assert.equal(mirrored.flex.actualDays[1].stops[0].status,'done');
+ // A confirmed itinerary deletion is synchronized as one tombstone, not a cascade.
+ const unrelated={id:'keep-trip',title:'保留的旅遊'};
+ await desktop.local.put('itineraries',unrelated);await desktop.cloud.syncNow();await phone.cloud.syncNow();
+ await desktop.local.remove('itineraries',trip.id);
+ const deleted=await desktop.cloud.syncNow();assert.equal(deleted.deleted,1);
+ await phone.cloud.syncNow();assert.equal(await phone.local.get('itineraries',trip.id),undefined);
+ assert.equal((await phone.local.get('itineraries',unrelated.id)).title,unrelated.title);
+ const fresh=device(owner);await fresh.cloud.syncNow();
+ assert.equal(await fresh.local.get('itineraries',trip.id),undefined);
+ assert.equal((await fresh.local.get('itineraries',unrelated.id)).title,unrelated.title);
+ await as(owner);
+ assert.equal(await one("select (deleted_at is not null and payload is null) value from public.family_sync_records where workspace_id=$1 and store_name='itineraries' and record_id=$2",[ws,trip.id]),true);
+ console.log('PASS confirmed itinerary deletion reaches second and fresh devices via existing tombstone semantics.');
  console.log('PASS same Email owner device pair with full flex plan and actual snapshot stored separately.');
  console.log('PASS two isolated actual browser sync client instances + fresh device simulation against local PostgreSQL (session/API transport harness; no hosted auth).');
  console.log('PASS local PostgreSQL: idempotent bootstrap, invite, membership isolation, reads both ways, version conflict, fresh sign-in read, and removal.');

@@ -1,5 +1,5 @@
 import {newFlex,legacyNotesFlex,existingFlex,renderFlex,flexInput,flexAction} from './trip-flex-ui.mjs';
-import {markTripDirty} from './trip-flex-sync.mjs';
+import {markTripDirty,syncLabel,retryTripSync} from './trip-flex-sync.mjs';
 import {journalStopLine,journalIntroUrl,journalEntityIntro} from './journal-reader-core.mjs';
 import {makeSimpleDraft,visitStatus,isVisitDate,stopForStorage} from './mobile-simple-plan.mjs';
 import {
@@ -50,6 +50,9 @@ const ui = {
     queriesTried: []
   },
   busy: false,
+  deleting: false,
+  listNotice: '',
+  listSyncPending: false,
   mounted: false
 };
 
@@ -116,21 +119,26 @@ function pageHead(title, subtitle, action = '') {
   return `<div class="it2-head"><div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></div>${action}</div>`;
 }
 
+function tripDeleteButton(trip) {
+  return `<button type="button" class="it2-btn it2-delete-trip" data-it2-delete-trip="${esc(trip.id)}" aria-label="刪除行程：${esc(trip.title || '未命名行程')}">刪除</button>`;
+}
+
 function tripCard(trip) {
   return `<div class="it2-list-card"><button class="it2-trip-card" data-it2-open="${esc(trip.id)}">
     <div class="it2-trip-card-main"><strong>${esc(trip.title)}</strong><span>${esc(formatDateLabel(trip.date))}${trip.endDate&&trip.endDate!==trip.date?' ～ '+esc(formatDateLabel(trip.endDate)):''}</span></div>
     <div class="it2-trip-card-meta"><span>${trip.stops?.length || 0} 個地點</span><span>›</span></div>
-  </button><button class="it2-btn it2-btn-primary" data-it2-day-open="${esc(trip.id)}">出遊模式</button></div>`;
+  </button><div class="it2-trip-actions"><button class="it2-btn it2-btn-primary" data-it2-day-open="${esc(trip.id)}">出遊模式</button>${tripDeleteButton(trip)}</div></div>`;
 }
 
 function renderList() {
   const { upcoming, past } = splitTrips(ui.trips);
   return `<section class="it2-page" data-it2-screen="list">
-    ${pageHead('我的行程', '從收藏排半天、一天，或貼入自己的單日／多日旅行。', '<button class="it2-btn it2-btn-primary" data-flex-new>貼上文字／單日或多日</button><button class="it2-btn" data-it2-new>＋ 建立新行程</button>')}
+    ${pageHead('我的行程', '從收藏排半天、一天，或貼入自己的單日／多日旅行。', '<div class="it2-list-head-actions"><button class="it2-btn it2-btn-primary" data-flex-new>貼上文字／單日或多日</button><button class="it2-btn" data-it2-new>＋ 建立新行程</button></div>')}
+    ${ui.listNotice?`<div class="it2-list-notice" role="status"><strong>${esc(ui.listNotice)}</strong>${ui.listSyncPending?`<span data-flex-sync-status>${esc(syncLabel())}</span><button type="button" class="it2-btn" data-it2-retry-sync>重新同步</button>`:''}</div>`:''}
     ${upcoming.length ? `<section class="it2-section"><div class="it2-section-title"><h2>即將出發</h2><span>${upcoming.length} 趟</span></div><div class="it2-trip-list">${upcoming.map(tripCard).join('')}</div></section>` : `
       <div class="it2-empty"><div class="it2-empty-icon">🗓</div><h2>還沒有下一趟行程</h2><p>從收藏選，或搜尋還沒存過的地方。</p><button class="it2-btn it2-btn-primary it2-btn-large" data-it2-new>建立第一個行程</button></div>`}
     ${past.length ? `<section class="it2-section"><div class="it2-section-title"><h2>過去行程</h2><span>${past.length} 趟</span></div><div class="it2-trip-list">${past.map(tripCard).join('')}</div></section>` : ''}
-    ${ui.legacy.length?`<section class="it2-section"><h2>舊版行程</h2>${ui.legacy.map(t=>`<div class="it2-list-card"><button class="it2-btn" data-open-trip="${esc(t.id)}">${esc(t.title)} ・ ${esc(t.date||'日期未定')}</button>${!(t.stops||[]).length&&String(t.notes||'').trim()?`<button class="it2-btn it2-btn-primary" data-flex-legacy="${esc(t.id)}">將既有備註整理成站點</button>`:''}</div>`).join('')}</section>`:''}
+    ${ui.legacy.length?`<section class="it2-section"><h2>舊版行程</h2>${ui.legacy.map(t=>`<div class="it2-list-card"><button class="it2-trip-card" data-open-trip="${esc(t.id)}"><div class="it2-trip-card-main"><strong>${esc(t.title||'未命名行程')}</strong><span>${esc(t.date||'日期未定')}</span></div><span>›</span></button><div class="it2-trip-actions">${!(t.stops||[]).length&&String(t.notes||'').trim()?`<button class="it2-btn it2-btn-primary" data-flex-legacy="${esc(t.id)}">將既有備註整理成站點</button>`:''}${tripDeleteButton(t)}</div></div>`).join('')}</section>`:''}
   </section>`;
 }
 
@@ -560,9 +568,38 @@ async function saveDraft() {
   }
 }
 
+async function deleteTrip(id) {
+  if (ui.screen!=='list'||ui.busy||ui.deleting) return;
+  const trip=[...ui.trips,...ui.legacy].find(t=>t.id===id);
+  if (!trip) return;
+  const title=trip.title||'未命名行程';
+  const date=trip.date||'日期未定';
+  if (!window.confirm(`確定刪除「${title}」？（${date}）\n這會刪除這趟行程，已建立的旅遊日誌和收藏不會被刪除。`)) return;
+  const navigation=ui.navigation;
+  ui.deleting=true;
+  try {
+    const current=await TwinDB.get('itineraries',id);
+    if (current&&JSON.stringify(current)!==JSON.stringify(trip)) throw new Error('changed');
+    if (current) await TwinDB.remove('itineraries',id);
+    if (await TwinDB.get('itineraries',id)) throw new Error('not_removed');
+    ui.listNotice=`已刪除「${title}」`;
+    ui.listSyncPending=true;markTripDirty();
+  } catch {
+    ui.listSyncPending=false;ui.listNotice='行程已變動或未能刪除，請確認清單後再試。';
+  } finally {
+    ui.deleting=false;
+    if(navigation===ui.navigation&&ui.screen==='list'&&root.querySelector('[data-it2-screen="list"]')) {
+      try { await loadData(); if(navigation===ui.navigation&&ui.screen==='list') render(); }
+      catch { ui.listNotice='未能重新讀取行程，請重新開啟清單。'; if(navigation===ui.navigation) render(); }
+    }
+  }
+}
+
 function onRootClick(event) {
   const button = event.target.closest('button');
   if (!button || !root?.contains(button)) return;
+  if(button.matches('[data-it2-delete-trip]'))return void deleteTrip(button.dataset.it2DeleteTrip);
+  if(button.matches('[data-it2-retry-sync]'))return retryTripSync();
   if(button.matches('[data-flex-new]'))return startFlex();
   if(button.matches('[data-flex-legacy]'))return void importLegacyNotes(button.dataset.flexLegacy).catch(()=>{void openList();});
   if(ui.screen==='flex'&&button.matches('[data-flex-action]')){
