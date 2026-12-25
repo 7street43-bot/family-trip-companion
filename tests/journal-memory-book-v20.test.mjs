@@ -1,0 +1,16 @@
+import assert from 'node:assert/strict';
+import {bookEntries,bookStats,normalizePhotos,makeBookDraft,draftForSave,selectedEntries,moveItem,planBookPages,assembleBookPdf,BOOK_PAGE} from '../public/journal-memory-book-core.mjs';
+const source=[{id:'a',entry_date:'2027-01-03',title:'旅行',summary:'2027-01-03\n10:00｜公園\n\n2027-01-04\n11:00｜飯店',trip_ref:'trip1',tags:['@place:公園','@place:飯店']},{id:'b',entry_date:'2027-02-02',title:'動物園',summary:'你好',tags:['@place:公園']},{id:'c',entry_date:'2027-02-02',deleted_at:'2027-02-03'},{id:'d',entry_date:'2026-12-31'}];
+const entries=bookEntries([...source,source[0]],2027);assert.equal(entries.length,2);
+assert.deepEqual(bookStats(entries,2027).dates,['2027-01-03','2027-01-04','2027-02-02']);assert.equal(bookStats(entries,2027).places,2);
+const photos=normalizePhotos([{id:'p',entry_id:'a',storage_path:'w/p',upload_state:'ready',caption:'照片'},{id:'q',entry_id:'a',storage_path:'w/q',upload_state:'pending'},{id:'r',entry_id:'b',storage_path:'w/r',upload_state:'ready'}],'a');assert.equal(photos.length,1);
+const draft=makeBookDraft(entries,{a:photos},2027);assert.equal(draft.coverPhotoId,'p');draft.entries[0].bookNote='編輯版'.repeat(4000);draft.coverPhotoId='';assert.equal(source[0].summary,entries[0].note);
+const saved=draftForSave(draft);assert.equal(saved.entries[0].photos,undefined);assert.equal(saved.entries[0].path,undefined);
+assert.equal(makeBookDraft(entries,{a:photos},2027,saved).coverPhotoId,'');
+assert.equal(selectedEntries(draft)[0].sourceNote,source[0].summary);
+assert.deepEqual(moveItem([1,2,3],0,1),[2,1,3]);assert.deepEqual(moveItem([1,2],0,-1),[1,2]);
+const fake={getContext:()=>({measureText:s=>({width:[...s].length*52})})};const pages=planBookPages(draft,fake);
+assert.equal(pages[0].kind,'cover');assert.ok(pages.filter(p=>p.kind==='entry').length>2);
+assert.equal(BOOK_PAGE.dpi,300);
+const pdf=assembleBookPdf([new Uint8Array([255,216,255,217])]);const bytes=new Uint8Array(await pdf.arrayBuffer());const raw=new TextDecoder('latin1').decode(bytes);const offset=Number(raw.match(/startxref\n(\d+)/)[1]);assert.equal(raw.slice(offset,offset+4),'xref');assert.match(raw,/\/Count 1/);
+console.log('PASS annual model, original isolation, selection, photo filters, date stats, long text, draft and PDF xref');
