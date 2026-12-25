@@ -2,9 +2,28 @@
   const DB_NAME = 'TwinTripV4';
   const DB_VERSION = 1;
   const STORES = ['entities','packItems','packState','itineraries','settings','meta'];
-  const DIRTY='cloudSyncPendingV1';
+  const DIRTY='cloudSyncPendingV1',EPOCH='familyWorkspaceEpochV1',CLOUD='cloudSyncV1';
+  let scopeEpoch=null,scopePromise=null;
+  function scopeError(){window.dispatchEvent?.(new Event('family-workspace-stale'));return Error('workspace_scope_changed_reload');}
+  async function guard(tx){
+    if(((await reqP(tx.objectStore('meta').get(EPOCH)))?.value||'')!==scopeEpoch) {
+      tx.db.close(); throw scopeError();
+    }
+  }
+  function guardStores(store){return store==='meta'?['meta']:[store,'meta'];}
+  async function bindScope(db){
+    if(!scopePromise)scopePromise=(async()=>{
+      const tx=db.transaction('meta','readonly');
+      return (await reqP(tx.objectStore('meta').get(EPOCH)))?.value||'';
+    })();
+    if(scopeEpoch===null)scopeEpoch=await scopePromise;
+    const tx=db.transaction('meta','readonly');
+    const now=(await reqP(tx.objectStore('meta').get(EPOCH)))?.value||'';
+    if(now!==scopeEpoch){db.close();throw scopeError();}
+    return db;
+  }
   const isLocal=(store,options)=>store!=='meta'&&!options?.remote;
-  const scope=(store,options)=>isLocal(store,options)?[store,'meta']:store;
+  const scope=(store,options)=>guardStores(store);
   function stamp(tx) {
     const token=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
     tx.objectStore('meta').put({key:DIRTY,value:token,savedAt:new Date().toISOString()});
@@ -14,13 +33,14 @@
   async function clearSyncDirty(expected){
     if(!expected)return false;
     const db=await openDB(),tx=db.transaction('meta','readwrite'),done=txDone(tx),store=tx.objectStore('meta');
-    try{const row=await reqP(store.get(DIRTY));const match=row?.value===expected;if(match)store.delete(DIRTY);await done;return match;}finally{db.close();}
+    try{await guard(tx);const row=await reqP(store.get(DIRTY));const match=row?.value===expected;if(match)store.delete(DIRTY);await done;return match;}finally{db.close();}
   }
   // Check-and-apply a downloaded row in a single local transaction. A change
   // made after the sync read is never overwritten by the remote read-back.
   async function applyRemote(store,key,expected,payload,deleted){
-    const db=await openDB(),tx=db.transaction(store,'readwrite'),done=txDone(tx),obj=tx.objectStore(store);
+    const db=await openDB(),tx=db.transaction(guardStores(store),'readwrite'),done=txDone(tx),obj=tx.objectStore(store);
     try{
+      await guard(tx);
       const current=await reqP(obj.get(key));
       if(JSON.stringify(current)!==JSON.stringify(expected)){await done;return false;}
       if(deleted){if(current!==undefined)obj.delete(key);}else obj.put(payload);
@@ -44,7 +64,7 @@
   }
 
   async function openDB() {
-    return new Promise((resolve, reject) => {
+    const db=await new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
         const db = req.result;
@@ -62,11 +82,13 @@
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
+    return bindScope(db);
   }
 
   async function getAll(store) {
     const db = await openDB();
-    const tx = db.transaction(store, 'readonly');
+    const tx = db.transaction(guardStores(store), 'readonly');
+    await guard(tx);
     const out = await reqP(tx.objectStore(store).getAll());
     await txDone(tx);
     db.close();
@@ -75,7 +97,8 @@
 
   async function get(store, key) {
     const db = await openDB();
-    const tx = db.transaction(store, 'readonly');
+    const tx = db.transaction(guardStores(store), 'readonly');
+    await guard(tx);
     const out = await reqP(tx.objectStore(store).get(key));
     await txDone(tx);
     db.close();
@@ -85,6 +108,7 @@
   async function put(store, value, options={}) {
     const db = await openDB();
     const tx = db.transaction(scope(store,options), 'readwrite');
+    await guard(tx);
     tx.objectStore(store).put(value);
     if(isLocal(store,options))stamp(tx);
     await txDone(tx);
@@ -95,6 +119,7 @@
   async function remove(store, key, options={}) {
     const db = await openDB();
     const tx = db.transaction(scope(store,options), 'readwrite');
+    await guard(tx);
     tx.objectStore(store).delete(key);
     if(isLocal(store,options))stamp(tx);
     await txDone(tx);
@@ -104,6 +129,7 @@
   async function replaceStore(store, values, options={}) {
     const db = await openDB();
     const tx = db.transaction(scope(store,options), 'readwrite');
+    await guard(tx);
     const s = tx.objectStore(store);
     s.clear();
     for (const v of values) s.put(v);
@@ -115,6 +141,7 @@
   async function bulkPut(store, values, options={}) {
     const db = await openDB();
     const tx = db.transaction(scope(store,options), 'readwrite');
+    await guard(tx);
     const s = tx.objectStore(store);
     for (const v of values) s.put(v);
     if(isLocal(store,options))stamp(tx);
@@ -138,6 +165,7 @@
     const db = await openDB();
     const tx = db.transaction(STORES, 'readwrite');
     try {
+      await guard(tx);
       const old = {
         format: 'twin-trip-v4-preimport',
         schemaVersion: 3,
@@ -170,6 +198,7 @@
   async function initPackProfile(profile, items) {
     const db=await openDB(),tx=db.transaction(['settings','meta'],'readwrite'),done=txDone(tx);
     try{
+      await guard(tx);
       let changed=false;const settings=tx.objectStore('settings');
       if(!await reqP(settings.get(profile.key))){
         for(const item of items){const key='packProfileItem:'+item.id;if(!await reqP(settings.get(key)))settings.put({key,value:item});}
@@ -180,7 +209,7 @@
   }
   async function writePackChecks(rows, context=null, profileId='day'){
     const db=await openDB(),tx=db.transaction(['settings','packState','meta'],'readwrite'),done=txDone(tx);
-    try{for(const row of rows){if(profileId==='day')tx.objectStore('packState').put(row);else tx.objectStore('settings').put({key:'packProfileCheck:'+row.itemId,value:row});}if(context)tx.objectStore('settings').put(context);stamp(tx);await done;announce();}
+    try{await guard(tx);for(const row of rows){if(profileId==='day')tx.objectStore('packState').put(row);else tx.objectStore('settings').put({key:'packProfileCheck:'+row.itemId,value:row});}if(context)tx.objectStore('settings').put(context);stamp(tx);await done;announce();}
     catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
   }
 
@@ -188,6 +217,7 @@
     if(!profileId||['day','multi'].includes(profileId))throw Error('builtin_profile');
     const db=await openDB(),tx=db.transaction(['settings','itineraries','meta'],'readwrite'),done=txDone(tx);
     try{
+      await guard(tx);
       const s=tx.objectStore('settings'),rows=await reqP(s.getAll()),trips=await reqP(tx.objectStore('itineraries').getAll());
       const assigned=rows.filter(x=>x.key.startsWith('packTripProfile:')&&x.value===profileId&&trips.some(t=>t.id===x.key.slice('packTripProfile:'.length)));
       if(assigned.length){await done;return {status:'assigned',tripIds:assigned.map(x=>x.key.slice('packTripProfile:'.length))};}
@@ -201,17 +231,48 @@
   }
   async function countMetaPrefix(prefix){
     const db=await openDB(),tx=db.transaction('meta','readonly'),done=txDone(tx);
-    try{const n=await reqP(tx.objectStore('meta').count(IDBKeyRange.bound(prefix,prefix+'\uffff')));await done;return n;}finally{db.close();}
+    try{await guard(tx);const n=await reqP(tx.objectStore('meta').count(IDBKeyRange.bound(prefix,prefix+'\uffff')));await done;return n;}finally{db.close();}
   }
   async function getMetaPrefix(prefix){
     const db=await openDB(),tx=db.transaction('meta','readonly'),done=txDone(tx);
-    try{const rows=await reqP(tx.objectStore('meta').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff')));await done;return rows.filter(r=>typeof r.key==='string'&&r.key.startsWith(prefix));}finally{db.close();}
+    try{await guard(tx);const rows=await reqP(tx.objectStore('meta').getAll(IDBKeyRange.bound(prefix,prefix+'\uffff')));await done;return rows.filter(r=>typeof r.key==='string'&&r.key.startsWith(prefix));}finally{db.close();}
   }
   // CAS revision rather than serializing the potentially large Blob fields.
   async function compareJournalMeta(key,expectedRevision,next){
     if(!String(key).startsWith('journalV17Pending:'))throw Error('journal_meta_key_invalid');
     const db=await openDB(),tx=db.transaction('meta','readwrite'),done=txDone(tx),s=tx.objectStore('meta');
-    try{const old=await reqP(s.get(key));const match=expectedRevision===null?!old:old?.revision===expectedRevision;if(match){if(next)s.put(next);else s.delete(key);}await done;return match;}finally{db.close();}
+    try{await guard(tx);const old=await reqP(s.get(key));const match=expectedRevision===null?!old:old?.revision===expectedRevision;if(match){if(next)s.put(next);else s.delete(key);}await done;return match;}finally{db.close();}
   }
-  window.TwinDB = { openDB, getAll, get, put, remove, replaceStore, bulkPut, snapshot, atomicImport, initPackProfile, writePackChecks,pendingSyncToken,clearSyncDirty,applyRemote,deleteCustomPackProfile,getMetaPrefix,countMetaPrefix,compareJournalMeta };
+
+  async function atomicWorkspaceSwitch({rows,meta,expectedWorkspace,expectedUser,expectedDirty,backupKey}){
+    const db=await openDB(),tx=db.transaction(STORES,'readwrite'),done=txDone(tx),ms=tx.objectStore('meta');
+    const nextEpoch=globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+    let savedAt;
+    try{
+      await guard(tx);
+      const current=(await reqP(ms.get(CLOUD)))?.value||{};
+      const dirty=(await reqP(ms.get(DIRTY)))?.value||'';
+      if(String(current.workspaceId||'')!==String(expectedWorkspace||'')||
+         String(current.userId||'')!==String(expectedUser||'')||dirty!==String(expectedDirty||''))throw Error('workspace_local_changed');
+      const old={format:'twin-trip-v4',schemaVersion:3,exportedAt:new Date().toISOString()};
+      const localStores=STORES.filter(k=>k!=='meta');
+      for(const store of localStores)old[store]=await reqP(tx.objectStore(store).getAll());
+      savedAt=old.exportedAt;
+      if(backupKey){
+        if(await reqP(ms.get(backupKey)))throw Error('workspace_backup_key_exists');
+        ms.put({key:backupKey,value:old,workspaceId:expectedWorkspace||null,userId:expectedUser||null,savedAt});
+      }
+      for(const store of localStores){
+        if(!Array.isArray(rows[store]))throw Error('workspace_snapshot_invalid');
+        const obj=tx.objectStore(store);obj.clear();for(const v of rows[store])obj.put(v);
+      }
+      ms.put({key:CLOUD,value:meta,savedAt});
+      ms.put({key:EPOCH,value:nextEpoch,savedAt});
+      ms.delete(DIRTY);
+      await done;
+      scopeEpoch=nextEpoch;
+      return {key:backupKey,savedAt};
+    }catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
+  }
+  window.TwinDB = { atomicWorkspaceSwitch, openDB, getAll, get, put, remove, replaceStore, bulkPut, snapshot, atomicImport, initPackProfile, writePackChecks,pendingSyncToken,clearSyncDirty,applyRemote,deleteCustomPackProfile,getMetaPrefix,countMetaPrefix,compareJournalMeta };
 })();

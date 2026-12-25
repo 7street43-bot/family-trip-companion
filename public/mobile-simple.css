@@ -158,3 +158,23 @@
   .app-main .collection-quick-filters { margin-top:0; justify-content:flex-end; }
   .app-main .collection-quick .simple-collection-tools { grid-column:1/-1; margin:0; }
 }
+
+/* Personal v1.9: family membership controls follow current app visual system. */
+.family-share-panel{margin-top:19px;border-top:1px solid #dae3dc;padding-top:16px;display:grid;gap:10px;text-align:left}
+.family-share-panel h3,.family-share-panel h4{margin:0 0 6px;color:#244d3d}
+.family-share-panel p{margin:0 0 8px;line-height:1.55}
+.family-share-panel [hidden]{display:none!important}
+.family-share-panel label{display:grid;gap:4px;margin:8px 0;font-weight:700;color:#345044;font-size:14px}
+.family-share-panel input,.family-share-panel select{width:100%;min-width:0;min-height:44px;border:1px solid #cbd9cc;border-radius:10px;padding:9px 11px;background:white;color:#263d35;font:inherit}
+.family-share-current{display:flex;flex-wrap:wrap;justify-content:space-between;gap:7px;background:#e6f1e7;border-radius:12px;padding:11px 13px;color:#26533d}
+.family-share-current>span{font-size:13px;color:#48715a}
+.family-share-lines{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin:5px 0}
+.family-share-lines button{margin-bottom:8px}
+.family-share-box{border:1px solid #dce5db;border-radius:14px;background:white;padding:14px;margin:12px 0}
+.family-share-code{background:#edf6ee;border-radius:12px;padding:12px;margin:12px 0}
+.family-share-panel details{border-top:1px solid #e0e6df;padding:10px 0 2px;margin-top:12px}
+.family-share-panel summary{font-weight:700;color:#345044;cursor:pointer;min-height:35px}
+.family-share-row{display:flex;align-items:center;justify-content:space-between;gap:10px;border-bottom:1px solid #eef1ec;padding:8px 0;overflow-wrap:anywhere}
+.family-share-row strong,.family-share-row small{display:block;font-size:13px;overflow-wrap:anywhere}.family-share-row small{font-size:12px;color:#6c786e;margin-top:4px}.family-share-row button{flex:none}
+.family-share-stale{position:fixed;inset:0;background:#172b23b0;z-index:99999;display:grid;place-items:center;padding:20px}
+.family-share-stale>div{width:min(100%,420px);border-radius:20px;background:#fffdf7;padding:25px;box-shadow:0 20px 60px #18291f50}.family-share-stale h2{margin-top:0}.family-share-stale p{line-height:1.65}
