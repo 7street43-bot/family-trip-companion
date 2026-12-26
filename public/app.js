@@ -488,7 +488,8 @@
       </section>
       <section class="simple-home-actions" aria-label="出遊工具">
         ${trip?'':`<button class="simple-action" data-view-jump="pack"><strong>外出包</strong><small>${esc(pack)}・出門前勾一勾</small></button>`}
-        <button class="simple-action" data-simple-plan><strong>排個行程</strong><small>選一個想去的地方開始</small></button>
+        <button class="simple-action c23-home-action" data-c23-plan><strong>一鍵搭配行程</strong><small>選主景點、飯店或縣市</small></button>
+        <button class="simple-action" data-simple-plan><strong>單一景點排行程</strong><small>搜尋想去的地方</small></button>
         <button class="simple-action" data-simple-journal><strong>記一篇日誌</strong><small>一句話、一張照片</small></button>
       </section>`;
   }
@@ -1652,6 +1653,150 @@
     const a=Math.sin(dLat/2)**2+Math.cos(toRad(pos.lat))*Math.cos(toRad(e.latitude))*Math.sin(dLon/2)**2;
     return 2*R*Math.asin(Math.sqrt(a));
   }
+  // v2.2: private collection map and selective, local recommendation import.
+  async function openAnchorPlan(initialId=''){
+    const C=window.TwinCollection22;
+    let planner;try{planner=await import('./anchor-plan-v23.mjs');}catch{return toast('行程規劃功能尚在載入，請稍後再試。');}
+    const chosen=new Map(initialId?[[initialId,'']]:[]);
+    const chosenCounties=new Set();
+    const fresh=todayISO();
+    showModal('一鍵搭配行程',`<form class="c23-form" id="c23Form">
+      <p class="c23-lead">先決定這趟旅行最想去的地方，其他站點從你的收藏裡找順路、適合雙寶的搭配。</p>
+      <div class="c23-step"><h3>① 選主軸 <small>景點、飯店或縣市，可複選</small></h3>
+        <details class="c23-counties"><summary>選縣市 <span id="c23CountySummary">未選</span></summary><div>${['嘉義','新竹',...C.counties].map(c=>`<label><input type="checkbox" name="county" value="${esc(c)}">${esc(['嘉義','新竹'].includes(c)?c+'縣市':c)}</label>`).join('')}</div></details>
+        <label class="c23-search">搜尋收藏（景點／飯店）<input id="c23Search" type="search" placeholder="例如：棒棒積木、好想兔"></label>
+        <div id="c23Selected" class="c23-selected"></div>
+        <div id="c23PickList" class="c23-picks" aria-label="選擇主要地點"></div>
+      </div>
+      <div class="c23-step"><h3>② 決定何時出發</h3>
+        <label>行程名稱（可留白）<input name="title" maxlength="100" placeholder="由主軸自動命名"></label>
+        <div class="c23-two"><label>出發日期<input type="date" name="date" value="${fresh}" required></label><label>行程天數<select name="days">${Array.from({length:7},(_,i)=>`<option value="${i+1}">${i===0?'一日遊':i+1+' 天'}</option>`).join('')}</select></label></div>
+        <div class="c23-two"><label>首日出發<input type="time" name="departure" value="09:00" required></label><label>末日希望到家<input type="time" name="returnTime" value="18:30" required></label></div>
+        <label>概估出發地（市區）<select name="origin"><option value="">不指定（車程待確認）</option>${Object.keys(planner.ORIGINS).map(o=>`<option value="${esc(o)}" ${o==='新竹市'?'selected':''}>${esc(o)}</option>`).join('')}</select></label>
+        <label class="c23-check"><input name="indoor" type="checkbox"> 優先室內／雨天友善</label>
+      </div>
+      <p class="c23-note">只用目前收藏與已保存資料，依直線距離粗估車程，不使用即時交通或付費 AI。時間、營業與限制仍需核對；不硬塞景點，不修改既有行程。</p><p id="c23Error" role="alert" class="helper"></p>
+      <button type="submit" class="btn primary full">幫我搭配行程</button><button type="button" class="btn full" data-c23-single>改用原本的單一景點搜尋</button>
+    </form>`,{wide:true});
+    const form=$('#c23Form'),list=$('#c23PickList'),selection=$('#c23Selected'),search=$('#c23Search');
+    const available=()=>readyEntities().filter(planner.eligible);
+    const drawSelected=()=>{
+      const max=Number(form.elements.days.value)||1;
+      const rows=available();
+      selection.innerHTML=chosen.size?`<strong>已選 ${chosen.size} 個主軸　<small>可指定哪一天</small></strong>${[...chosen].map(([id,day])=>{const e=rows.find(x=>x.id===id);if(!e)return '';if(day!==''&&Number(day)>=max){chosen.set(id,'');day='';}return `<div><b>${esc(e.name)}</b><select data-c23-day="${esc(id)}" aria-label="${esc(e.name)} 指定日期"><option value="">自動安排</option>${Array.from({length:max},(_,i)=>`<option value="${i}" ${String(i)===String(day)?'selected':''}>第 ${i+1} 天</option>`).join('')}</select><button type="button" class="btn small" data-c23-remove="${esc(id)}" aria-label="移除 ${esc(e.name)}">×</button></div>`;}).join('')}`:'<p class="helper">若只選縣市，會從該區合適的收藏開始。</p>';
+    };
+    const drawList=()=>{
+      const q=search.value.normalize('NFKC').toLowerCase().replace(/臺/g,'台');
+      const rows=available().filter(e=>!q||[e.name,e.county,e.district].filter(Boolean).join(' ').normalize('NFKC').toLowerCase().replace(/臺/g,'台').includes(q))
+      .sort((a,b)=>Number(chosen.has(b.id))-Number(chosen.has(a.id))||Number([...chosenCounties].some(c=>planner.area(b,c)))-Number([...chosenCounties].some(c=>planner.area(a,c)))||String(a.name).localeCompare(b.name,'zh-Hant'));
+      list.innerHTML=rows.length?rows.map(e=>`<label class="c23-pick"><input type="checkbox" data-c23-anchor="${esc(e.id)}" ${chosen.has(e.id)?'checked':''}><span><b>${esc(e.name)}</b><small>${esc([e.county,e.district].filter(Boolean).join(' ')||'地區待確認')}・${esc(C.types[e.entityType])}${C.coord(e)?'':'・位置待補'}</small></span></label>`).join(''):'<p class="helper">沒有符合的收藏，可先用原本的地點搜尋或快速收藏。</p>';
+    };
+    drawSelected();drawList();
+    search.addEventListener('input',drawList);
+    form.addEventListener('change',ev=>{
+      const t=ev.target;
+      if(t.name==='county'){if(t.checked)chosenCounties.add(t.value);else chosenCounties.delete(t.value);$('#c23CountySummary').textContent=[...chosenCounties].join('、')||'未選';drawList();}
+      if(t.dataset.c23Anchor){if(t.checked)chosen.set(t.dataset.c23Anchor,'');else chosen.delete(t.dataset.c23Anchor);drawSelected();}
+      if(t.dataset.c23Day)chosen.set(t.dataset.c23Day,t.value);
+      if(t.name==='days')drawSelected();
+    });
+    form.addEventListener('click',ev=>{
+      const t=ev.target.closest('button');if(!t)return;
+      if(t.dataset.c23Remove){chosen.delete(t.dataset.c23Remove);drawSelected();drawList();}
+      if(t.hasAttribute('data-c23-single')){closeModal();enterSimpleTrip(()=>window.TwinItineraryV2.startSimple());}
+    });
+    form.onsubmit=async ev=>{
+      ev.preventDefault();const submit=form.querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
+      try{
+        const fd=new FormData(form),latest=await TwinDB.getAll('entities'),result=planner.buildAnchorPlan(latest,{title:String(fd.get('title')||''),date:String(fd.get('date')),days:Number(fd.get('days')),departure:String(fd.get('departure')),returnTime:String(fd.get('returnTime')),origin:String(fd.get('origin')||''),indoor:fd.get('indoor')==='on',ageMonths:currentAgeMonths(),counties:[...chosenCounties],anchors:[...chosen].map(([id,day])=>({id,day}))});
+        if(!window.TwinItineraryV2?.openAnchorDraft)throw Error('行程功能尚在載入，請稍後再試。');
+        closeModal();enterSimpleTrip(()=>window.TwinItineraryV2.openAnchorDraft(result));
+      }catch(err){const e=$('#c23Error');if(e)e.textContent=err.message||'無法產生草稿，請調整。';}
+      finally{submit.disabled=false;}
+    };
+  }
+
+  function openCollectionMap(){
+    const C=window.TwinCollection22;if(!C)return toast('收藏地圖尚在載入，請稍後再試。');
+    const initialGroup=geoFilter?.geoGroup;
+    const mapState={county:['嘉義','新竹'].includes(initialGroup)?initialGroup:'',kind:['attraction','hotel','restaurant'].includes(state.explore.type)?state.explore.type:'',radius:'all',focus:null,scale:1,roads:false};
+    const collection=()=>readyEntities().filter(e=>['attraction','hotel','restaurant'].includes(e.entityType)&&!isCollectionEntity(e));
+    const draw=()=>{
+      const all=collection();let rows=all.filter(e=>C.areaMatch(e,mapState.county)&&(!mapState.kind||e.entityType===mapState.kind));
+      const pinned=all.find(e=>e.id===mapState.focus),focus=C.coord(pinned)?pinned:null;
+      if(focus&&mapState.radius!=='all')rows=rows.filter(e=>C.coord(e)?C.km(focus,e)<=+mapState.radius:true);
+      const known=rows.filter(C.coord),missing=rows.filter(e=>!C.coord(e));
+      // A selected anchor remains a reference point even when the category changes.
+      const mapRows=focus&&!known.some(e=>e.id===focus.id)?[focus,...known]:known;
+      const loc=e=>[e.county,e.district].filter(Boolean).join(' ')||'地區待確認';
+      const row=(e,showDistance)=>`<article class="c22-map-row ${focus?.id===e.id?'selected':''}"><button type="button" class="c22-row-name" data-c22-select="${esc(e.id)}" ${C.coord(e)?'':'disabled'}><b>${esc(e.name)}</b><small>${esc(loc(e))}・${esc(C.types[e.entityType])}${showDistance&&focus&&e.id!==focus.id?'・直線 '+C.km(focus,e).toFixed(1)+' km':''}${C.coord(e)?'':'・位置待補'}</small></button><div><button type="button" class="btn small" data-c22-detail="${esc(e.id)}">明細</button><button type="button" class="btn small primary" data-c22-add="${esc(e.id)}">＋行程</button></div></article>`;
+      if(focus)known.sort((a,b)=>C.km(focus,a)-C.km(focus,b));else known.sort((a,b)=>String(loc(a)).localeCompare(loc(b),'zh-Hant')||String(a.name).localeCompare(b.name,'zh-Hant'));
+      showModal('收藏景點地圖',`<div class="c22-map-tools"><label>地區<select id="c22County"><option value="">全台收藏</option>${['嘉義','新竹',...C.counties].map(x=>`<option value="${esc(x)}" ${x===mapState.county?'selected':''}>${esc(['嘉義','新竹'].includes(x)?x+'縣市':x)}</option>`).join('')}</select></label><label>類型<select id="c22Kind"><option value="">全部</option>${Object.entries(C.types).filter(([t])=>t!=='activity').map(([t,l])=>`<option value="${t}" ${t===mapState.kind?'selected':''}>${l}</option>`).join('')}</select></label><label>附近範圍<select id="c22Radius" ${focus?'':'disabled'}><option value="all">不限</option>${[5,10,20,50].map(n=>`<option value="${n}" ${String(n)===mapState.radius?'selected':''}>${n} km</option>`).join('')}</select></label></div>
+      <div class="c22-map-heading"><div><b>${known.length} 個有位置</b>・${missing.length} 個待補位置${focus?`<small>中心：${esc(focus.name)}（距離為直線）</small>`:''}</div><div><button class="btn small" data-c22-zoom="out" aria-label="縮小地圖">−</button><button class="btn small" data-c22-zoom="in" aria-label="放大地圖">＋</button><button class="btn small" data-c22-reset>重置</button></div></div>
+      <div class="c22-road-row"><button class="btn small" data-c22-roads aria-pressed="${mapState.roads}">${mapState.roads?'關閉道路底圖':'顯示道路底圖'}</button><small>${mapState.roads?'道路底圖需連線，若載入失敗仍保留收藏位置。':'預設輕量離線地圖，可連線查看道路。'}</small></div>
+      ${C.mapHtml(mapRows,focus,mapState.scale,mapState.roads)}
+      <div class="c22-map-source">縣市界線：<a href="https://data.gov.tw/dataset/7442" target="_blank" rel="noopener noreferrer">內政部國土測繪中心</a>（政府資料開放授權條款第1版，簡化圖資）。地圖顯示相對位置，非行車路線；明細可開啟導航。</div>
+      ${focus?`<section class="c22-anchor"><div><small>目前中心</small><strong>${esc(focus.name)}</strong></div><button class="btn small" data-c22-detail="${esc(focus.id)}">明細</button><button class="btn primary small" data-c22-add="${esc(focus.id)}">＋行程</button><button class="btn small" data-c23-map-anchor="${esc(focus.id)}">主軸搭配</button></section>`:''}
+      <p class="helper">點地圖標記或清單名稱可將它設為中心，找周邊已收藏的地方。重疊標記顯示筆數。</p>
+      <div class="c22-map-list">${known.map(e=>row(e,true)).join('')||'<p class="helper">本區沒有已核實位置的收藏。</p>'}</div>
+      ${missing.length?`<details class="c22-missing"><summary>位置待補（${missing.length}）</summary><p class="helper">仍可查看或加入行程，不會假造地圖位置。</p>${missing.map(e=>row(e,false)).join('')}</details>`:''}`,{wide:true});
+      const sheet=modalRoot.querySelector('.modal-sheet');
+      for(const tile of sheet.querySelectorAll('.c22-tile')){const hide=()=>{tile.hidden=true;};tile.addEventListener('error',hide,{once:true});if(tile.complete&&!tile.naturalWidth)hide();}
+      for(const [id,key] of [['c22County','county'],['c22Kind','kind'],['c22Radius','radius']]){
+        sheet.querySelector('#'+id).addEventListener('change',ev=>{mapState[key]=ev.target.value;if(key==='county'){mapState.focus=null;mapState.radius='all';mapState.scale=1;}if(key==='radius')mapState.scale=1;draw();});
+      }
+      sheet.addEventListener('click',ev=>{
+        const t=ev.target.closest('button');if(!t)return;
+        if(t.hasAttribute('data-c22-reset')){Object.assign(mapState,{focus:null,radius:'all',scale:1});draw();}
+        else if(t.hasAttribute('data-c22-roads')){mapState.roads=!mapState.roads;draw();}
+        else if(t.dataset.c22Zoom){mapState.scale=Math.min(16,Math.max(.5,mapState.scale*(t.dataset.c22Zoom==='in'?1.5:1/1.5)));draw();}
+        else if(t.dataset.c22Pin||t.dataset.c22Select){mapState.focus=t.dataset.c22Pin||t.dataset.c22Select;mapState.scale=t.dataset.c22Cluster>1?Math.min(16,Math.max(2,mapState.scale*1.8)):1;draw();}
+        else if(t.dataset.c22Detail){const e=getEntity(t.dataset.c22Detail);closeModal();if(e){rememberExplorePosition(e.id);setView('detail',{entityId:e.id});}}
+        else if(t.dataset.c22Add){const id=t.dataset.c22Add;closeModal();void pickTripForEntity(id);}
+        else if(t.dataset.c23MapAnchor){const id=t.dataset.c23MapAnchor;closeModal();void openAnchorPlan(id);}
+      });
+    };
+    draw();
+  }
+  function openDotImport(){
+    const C=window.TwinCollection22;if(!C)return toast('推薦匯入尚在載入。');
+    let preview=null,busy=false,raw='';
+    const draw=()=>{
+      showModal('貼上 Dot 推薦',`<div class="c22-import"><p>將 Dot 每週精選的推薦資料貼到這裡，先預覽，再勾選你想收藏的項目。重複收藏會自動略過，不修改已有資料。</p>
+      <label>推薦資料<textarea id="c22ImportText" rows="6" maxlength="100000" placeholder='貼上 Dot 提供的 JSON 推薦資料'>${esc(raw)}</textarea></label><div class="hero-actions"><button class="btn primary" data-c22-preview>預覽</button><button class="btn" data-close-modal>取消</button></div>
+      ${preview?`<div class="c22-import-preview"><h3>預覽 ${preview.rows.length} 筆</h3>${preview.errors.map(x=>`<p class="helper">${esc(x)}</p>`).join('')}${preview.rows.map(r=>`<label class="c22-import-row"><input type="checkbox" data-c22-choose="${r.index}" ${r.duplicate?'disabled':'checked'}><div><strong>${esc(r.name)}</strong><small>${esc(r.county||'地區待確認')}・${esc(C.types[r.type])}${r.duplicate?'・已收藏／重複':''}</small><p>${esc(r.reason||'')}</p><a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer">來源介紹</a></div></label>`).join('')}<button class="btn primary full" data-c22-save-import ${preview.rows.some(r=>!r.duplicate)?'':'disabled'}>收藏勾選項目</button></div>`:''}</div>`,{wide:true});
+      const sheet=modalRoot.querySelector('.modal-sheet');
+      sheet.querySelector('#c22ImportText').addEventListener('input',ev=>{raw=ev.target.value;if(preview){preview=null;sheet.querySelector('.c22-import-preview')?.remove();}});
+      sheet.querySelector('[data-c22-preview]').addEventListener('click',()=>{try{preview=C.parseRecommendations(raw,state.entities);draw();}catch(err){preview=null;toast(err.message);}});
+      sheet.querySelector('[data-c22-save-import]')?.addEventListener('click',async ev=>{
+        if(busy)return;busy=true;ev.currentTarget.disabled=true;sheet.querySelector('[data-c22-preview]').disabled=true;
+        const selected=new Set([...sheet.querySelectorAll('[data-c22-choose]:checked')].map(e=>+e.dataset.c22Choose));let saved=0,skipped=0,failed=0;
+        try{
+          const current=await TwinDB.getAll('entities');
+          for(const r of preview.rows.filter(r=>selected.has(r.index)&&!r.duplicate)){
+            if(C.duplicate(r,current)){skipped++;continue;}
+            try{const e=inferGeoEntity(C.buildImportedEntity(r,uuid(r.type),new Date().toISOString()));await TwinDB.put('entities',e);current.push(e);saved++;}catch{failed++;}
+          }
+          await reloadData();markLocalSync();closeModal();render();toast('已收藏 '+saved+' 筆'+(skipped?'、重複略過 '+skipped+' 筆':'')+(failed?'、'+failed+' 筆未儲存，請重試':''));
+        }catch{toast('目前無法讀取收藏，未繼續寫入。');}finally{busy=false;}
+      });
+    };
+    draw();
+  }
+  function editPracticalCard(e){
+    const C=window.TwinCollection22,p=e.parentPractical||{},identity=normalizedPlaceName(e.name);
+    showModal('補充親子適用性',`<form id="c22Facts" class="form-grid"><p class="helper">只保存你確認的資訊；空白代表尚未補充，保留原有來源紀錄。</p>${[['ageHeight','年齡／身高／陪同規定',300],['facilities','設備、親子設施',300],['duration','建議停留時間',100],['parking','停車狀況',150],['sourceUrl','資料來源網址',1800]].map(([key,label,max])=>`<div class="field"><label>${label}</label><input name="${key}" type="${key==='sourceUrl'?'url':'text'}" maxlength="${max}" value="${esc(p[key]||'')}"></div>`).join('')}<button type="submit" class="btn primary">儲存</button></form>`);
+    $('#c22Facts').onsubmit=async ev=>{
+      ev.preventDefault();const f=new FormData(ev.currentTarget),button=ev.currentTarget.querySelector('[type=submit]');if(button.disabled)return;button.disabled=true;
+      try{
+        const latest=await TwinDB.get('entities',e.id);if(!latest||normalizedPlaceName(latest.name)!==identity||latest.entityType!==e.entityType){toast('這筆收藏已變更，請重新開啟。');return;}
+        const rawUrl=String(f.get('sourceUrl')||'').trim(),sourceUrl=C.url(rawUrl);if(rawUrl&&!sourceUrl){toast('請輸入有效的網頁網址。');return;}
+        const patch={};for(const k of ['ageHeight','facilities','duration','parking'])patch[k]=String(f.get(k)||'').trim();
+        await TwinDB.put('entities',{...latest,parentPractical:{...patch,sourceUrl,checkedAt:todayISO(),origin:'manual'},updatedAt:new Date().toISOString()});await reloadData();markLocalSync();closeModal();render();toast('已儲存親子資訊');
+      }catch{toast('未能儲存，請再試一次。');}finally{button.disabled=false;}
+    };
+  }
+
   function renderExplore() {
     const rows=filteredEntities();
     const hasCoords=readyEntities().some(e=>Number.isFinite(e.latitude)&&Number.isFinite(e.longitude));
@@ -1659,6 +1804,7 @@
     const typeLabel=TYPE_LABELS[state.explore.type]||'資料';
     const theme=activeExploreTheme(), pending=inboxEntities();
     return `${offlineBanner()}<div class="page-title-row"><div><h1 class="page-title">收藏</h1><p class="page-subtitle">想去的地方都在這裡。</p></div><div class="header-actions"><button class="btn soft small" data-view-jump="home">存連結</button><button class="btn soft small" data-add-entity>＋ 新增</button></div></div>
+      <div class="c22-entry"><button class="btn soft" data-c22-open-map>📍 收藏地圖</button><button class="btn soft" data-c22-import>＋ 貼上推薦</button><button class="btn soft" data-c23-plan>一鍵搭配行程</button></div>
       <div class="search-wrap"><input id="exploreSearch" class="search-input" value="${esc(state.explore.query)}" placeholder="搜尋名稱、地區、我家實測或備註" /><button class="search-clear" data-clear-search>×</button></div>
       <div class="collection-quick">
         <div class="collection-types" aria-label="收藏類型"><button class="chip ${!state.explore.type?'primary-active':''}" data-simple-all aria-pressed="${!state.explore.type}">全部</button>${Object.entries(TYPE_LABELS).map(([type,label])=>`<button class="chip ${state.explore.type===type?'primary-active':''}" data-explore-type="${type}" aria-pressed="${state.explore.type===type}">${esc(label==='其他收藏'?'其他':label)}</button>`).join('')}</div>
@@ -1687,12 +1833,13 @@
       <div class="badges">${typeBadge(e)}${ageBadge(e)}${familyRatingBadge(e)}${recentOpeningLabel(e)?`<span class="badge good">${esc(recentOpeningLabel(e))}</span>`:''}${e.visited?'<span class="badge visited">✓ 已去</span>':''}${e.indoor===true?'<span class="badge good">室內</span>':''}</div>
       ${e.ageNote?`<div class="info-box"><h3>適齡資料</h3><p>${esc(e.ageNote)}</p></div>`:''}
       ${e.note?`<div class="info-box"><h3>備註</h3><p>${esc(e.note)}</p></div>`:''}
-      ${decisionMetadataInfo(e)}
+      ${window.TwinCollection22?.practical(e)||''}
+      ${e.decisionMetadataVersion?'<details class="c22-evidence-fold"><summary>更多查證資料</summary>'+decisionMetadataInfo(e)+'</details>':''}
       ${(Number.isFinite(e.familyRating)||familyTags.length||e.familyNote)?`<div class="info-box family-box"><h3>我家實測</h3>${Number.isFinite(e.familyRating)?`<p><strong>${e.familyRating} / 5 ★</strong>${e.revisitIntent?`・${e.revisitIntent==='yes'?'會再去':e.revisitIntent==='maybe'?'看情況':'不會再去'}`:''}</p>`:''}${familyTags.length?`<div class="family-tags">${familyTags.map(x=>`<span>${esc(x)}</span>`).join('')}</div>`:''}${e.familyNote?`<p style="margin-top:10px">${esc(e.familyNote)}</p>`:''}</div>`:''}
       ${(e.address||map.url)?`<div class="info-box"><h3>位置</h3><p>${esc(e.address||(map.exact?'已儲存地圖連結':'尚未核實門牌或座標'))}</p>${map.url?`<div class="detail-links" style="margin-top:10px"><a class="detail-link" href="${esc(map.openUrl||map.url)}" target="_blank" rel="noopener noreferrer">${map.exact?'開啟地圖':'搜尋地圖（請確認地點）'}</a></div>`:''}${geoEvidence?`<small class="helper">位置來源：<a href="${esc(geoEvidence.url)}" target="_blank" rel="noopener noreferrer">${esc(geoEvidence.provider||'公開資料')}</a></small>`:''}</div>`:''}
       ${(e.sourceUrls||[]).length?`<div class="info-box"><h3>來源連結</h3><div class="detail-links">${e.sourceUrls.map((u,i)=>`<a class="detail-link" href="${esc(u)}" target="_blank" rel="noopener">${esc(e.sourcePlatform||'來源')} ${i+1}</a>`).join('')}</div></div>`:''}
       <div class="info-box companion-intel"><h3>帶雙寶出遊判斷</h3>${frictionHtml(e)}${preferenceHtml(e)}</div>
-      <div class="info-box"><h3>規劃工具</h3><div class="detail-tool-grid"><button class="btn" data-family-review="${esc(e.id)}">我家實測</button><button class="btn" data-simple-plan-entity="${esc(e.id)}">用這裡排行程</button><button class="btn" data-source-manager-id="${esc(e.id)}">圖片／地點來源</button></div></div>
+      <div class="info-box"><h3>規劃工具</h3><div class="detail-tool-grid"><button class="btn" data-family-review="${esc(e.id)}">我家實測</button><button class="btn" data-simple-plan-entity="${esc(e.id)}">用這裡排行程</button><button class="btn primary" data-c23-entity="${esc(e.id)}">以此為主軸搭配</button><button class="btn" data-source-manager-id="${esc(e.id)}">圖片／地點來源</button></div></div>
       <div class="info-box"><h3>網路封面</h3><p>${e.coverImage?'使用自己的照片。':e.sourceCoverUrl?'優先使用來源網址的封面。':e.googlePlaceId?'使用 Google Places 備援。':'尚未找到網路封面。'}</p><button class="btn small" data-refresh-place="${esc(e.id)}">重新抓取封面</button></div>
       <div class="detail-cta"><button class="btn" data-add-to-trip="${esc(e.id)}">加入行程</button><button class="btn primary" data-nav-url="${esc(navUrl)}" ${hasNav?'':'disabled'}>${esc(map.label)}</button></div>
     </div>`;
@@ -1961,7 +2108,7 @@
       const manualDecisionFields=identityChanged?{}:{...(v.manualDecisionFields||{})};
       const markManual=(field,next,prev,unknown='unknown')=>{if(String(next??'')===String(prev??''))return;if(next===unknown||next===''||next===null||next===undefined)delete manualDecisionFields[field];else manualDecisionFields[field]=true;};
       markManual('environmentType',manualEnvironment,v.environmentType||'unknown');markManual('nursingRoomStatus',manualNursing,v.nursingRoomStatus||'unknown');markManual('babyChangingStatus',manualChanging,v.babyChangingStatus||'unknown');markManual('familyRestroomStatus',manualRestroom,v.familyRestroomStatus||'unknown');markManual('ageNote',manualAgeNote,v.ageNote||'','');
-      const out={...v,
+      const out={...v,parentPractical:identityChanged?null:v.parentPractical,
         id:v.id||uuid(nextType), entityType:nextType, name:nextName, region:String(fd.get('region')), cityRaw:(manualCounty||manualDistrict)?`${manualCounty}${manualDistrict}`:legacyRaw,
         ageNote:manualAgeNote, minAgeMonths:parsed.minAgeMonths, maxAgeMonths:parsed.maxAgeMonths,
         note:String(fd.get('note')).trim(), sourceUrls:source?[source]:[], originalUrl:source,
@@ -3508,6 +3655,11 @@
     if (t.matches('[data-trip-companion]')) { state.selectedTripId=t.dataset.tripCompanion; state.tripCompanion=true; return setView('trips',{tripId:t.dataset.tripCompanion}); }
     if (t.matches('[data-exit-companion]')) { state.tripCompanion=false; return render(); }
     if (t.matches('[data-back-trips]')) { state.selectedTripId=null; state.tripCompanion=false; return enterSimpleTrip(()=>window.TwinItineraryV2.open()); }
+    if (t.matches('[data-c23-plan]')) return openAnchorPlan();
+    if (t.matches('[data-c23-entity]')) return openAnchorPlan(t.dataset.c23Entity);
+    if (t.matches('[data-c22-open-map]')) return openCollectionMap();
+    if (t.matches('[data-c22-import]')) return openDotImport();
+    if (t.matches('[data-c22-edit-facts]')) {const e=getEntity(t.dataset.c22EditFacts);if(e)return editPracticalCard(e);}
     if (t.matches('[data-add-entity]')) return entityForm();
     if (t.matches('[data-explore-google]')) return exploreGoogleModal();
     if (t.matches('[data-explore-manual]')) return entityForm(null,{prefill:{name:state.explore.query.trim().slice(0,100),type:state.explore.type}});
