@@ -357,8 +357,10 @@ function openAnchorDraft(result){
   if(!result||!Array.isArray(result.plan)||!result.plan.length)throw Error('行程草稿不完整');
   ui.navigation++;ui.flex=newFlex();
   ui.flex.plan=result.plan;ui.flex.title=result.title;
+  ui.flex.trip=createTrip({...ui.flex.trip,origin:result.origin||null,destination:result.origin||null});
+  ui.flex.roadDisplay=result.roadDisplay||[];
   ui.flex.start=result.plan[0].date;ui.flex.mode='plan';ui.flex.editing=false;ui.flex.dirty=true;
-  ui.flex.notice='這是自動搭配的草稿。車程依直線距離粗估，並非即時導航；營業／適齡限制請出發前核對。';
+  ui.flex.notice=result.roadDisplay?.length?'已按取得的 Google 道路車程安排時間；未取得的仍為粗估／待確認。非即時交通，出發前請重新查詢。':'這是自動搭配的草稿。車程依直線距離粗估，並非即時導航；營業／適齡限制請出發前核對。';
   ui.flex.anchorWarnings=result.warnings||[];
   ui.screen='flex';render();window.scrollTo({top:0,behavior:'instant'});
 }
