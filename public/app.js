@@ -1657,6 +1657,8 @@
   async function openAnchorPlan(initialId=''){
     const C=window.TwinCollection22;
     let planner;try{planner=await import('./anchor-plan-v23.mjs');}catch{return toast('行程規劃功能尚在載入，請稍後再試。');}
+    const rawHome=await TwinDB.get('settings','defaultOrigin').catch(()=>null);
+    const home=rawHome?.value&&((String(rawHome.value.address||'').trim())||rawHome.value.placeId||(Number.isFinite(rawHome.value.latitude)&&Number.isFinite(rawHome.value.longitude)))?{...rawHome.value,kind:'home'}:null;
     const chosen=new Map(initialId?[[initialId,'']]:[]);
     const chosenCounties=new Set();
     const fresh=todayISO();
@@ -1672,10 +1674,11 @@
         <label>行程名稱（可留白）<input name="title" maxlength="100" placeholder="由主軸自動命名"></label>
         <div class="c23-two"><label>出發日期<input type="date" name="date" value="${fresh}" required></label><label>行程天數<select name="days">${Array.from({length:7},(_,i)=>`<option value="${i+1}">${i===0?'一日遊':i+1+' 天'}</option>`).join('')}</select></label></div>
         <div class="c23-two"><label>首日出發<input type="time" name="departure" value="09:00" required></label><label>末日希望到家<input type="time" name="returnTime" value="18:30" required></label></div>
-        <label>概估出發地（市區）<select name="origin"><option value="">不指定（車程待確認）</option>${Object.keys(planner.ORIGINS).map(o=>`<option value="${esc(o)}" ${o==='新竹市'?'selected':''}>${esc(o)}</option>`).join('')}</select></label>
+        <label>出發及返家地點<select name="origin">${home?'<option value="__home__" selected>🏠 家（設定的住家）</option>':''}<option value="">不指定（車程待確認）</option>${Object.keys(planner.ORIGINS).map(o=>`<option value="${esc(o)}" ${!home&&o==='新竹市'?'selected':''}>${esc(o)}（市中心粗估）</option>`).join('')}</select><small id="c24OriginHint">${home?esc(home.address||'已設定位置'):'尚未設定住家，可於右上角設定。'} </small></label>
+        <label class="c23-check"><input name="road" type="checkbox" checked> 使用 Google 道路車程試算（按需查詢）</label><small class="helper">勾選時會將本趟必要地點（含起點）交由 Google 路線服務計算，可能使用現有 Google API 額度。未取得時保留粗估；不提供即時路況。</small>
         <label class="c23-check"><input name="indoor" type="checkbox"> 優先室內／雨天友善</label>
       </div>
-      <p class="c23-note">只用目前收藏與已保存資料，依直線距離粗估車程，不使用即時交通或付費 AI。時間、營業與限制仍需核對；不硬塞景點，不修改既有行程。</p><p id="c23Error" role="alert" class="helper"></p>
+      <p class="c23-note">從既有收藏搭配順路景點。未勾選道路試算時以直線距離粗估，不使用付費 AI。時間、營業與限制仍需核對；不硬塞景點，不修改既有行程。</p><p id="c23Error" role="alert" class="helper"></p>
       <button type="submit" class="btn primary full">幫我搭配行程</button><button type="button" class="btn full" data-c23-single>改用原本的單一景點搜尋</button>
     </form>`,{wide:true});
     const form=$('#c23Form'),list=$('#c23PickList'),selection=$('#c23Selected'),search=$('#c23Search');
@@ -1699,6 +1702,7 @@
       if(t.dataset.c23Anchor){if(t.checked)chosen.set(t.dataset.c23Anchor,'');else chosen.delete(t.dataset.c23Anchor);drawSelected();}
       if(t.dataset.c23Day)chosen.set(t.dataset.c23Day,t.value);
       if(t.name==='days')drawSelected();
+      if(t.name==='origin')$('#c24OriginHint').textContent=t.value==='__home__'?(home?.address||'已設定位置'):t.value?t.value+'中心，非住家。':'車程待確認。';
     });
     form.addEventListener('click',ev=>{
       const t=ev.target.closest('button');if(!t)return;
@@ -1708,18 +1712,28 @@
     form.onsubmit=async ev=>{
       ev.preventDefault();const submit=form.querySelector('[type=submit]');if(submit.disabled)return;submit.disabled=true;
       try{
-        const fd=new FormData(form),latest=await TwinDB.getAll('entities'),result=planner.buildAnchorPlan(latest,{title:String(fd.get('title')||''),date:String(fd.get('date')),days:Number(fd.get('days')),departure:String(fd.get('departure')),returnTime:String(fd.get('returnTime')),origin:String(fd.get('origin')||''),indoor:fd.get('indoor')==='on',ageMonths:currentAgeMonths(),counties:[...chosenCounties],anchors:[...chosen].map(([id,day])=>({id,day}))});
+        const fd=new FormData(form),latest=await TwinDB.getAll('entities');
+        const origin=String(fd.get('origin')||''),options={title:String(fd.get('title')||''),date:String(fd.get('date')),days:Number(fd.get('days')),departure:String(fd.get('departure')),returnTime:String(fd.get('returnTime')),origin:origin==='__home__'?'':origin,originLocation:origin==='__home__'?home:null,indoor:fd.get('indoor')==='on',ageMonths:currentAgeMonths(),counties:[...chosenCounties],anchors:[...chosen].map(([id,day])=>({id,day}))};
+        let result=planner.buildAnchorPlan(latest,options);
+        if(fd.get('road')==='on'){
+          submit.textContent='正在查詢每日道路車程…';
+          const road=await planner.fetchRoadEstimates(result);
+          if(!form.isConnected)return;
+          if(Object.keys(road.roadLegs).length)result=planner.buildAnchorPlan(latest,{...options,roadLegs:road.roadLegs,fixedDays:result.routeDays.map(d=>d.stops.map(e=>e.id))});
+          result.warnings.push(...road.issues);
+        }
+        if(!form.isConnected)return;
         if(!window.TwinItineraryV2?.openAnchorDraft)throw Error('行程功能尚在載入，請稍後再試。');
         closeModal();enterSimpleTrip(()=>window.TwinItineraryV2.openAnchorDraft(result));
       }catch(err){const e=$('#c23Error');if(e)e.textContent=err.message||'無法產生草稿，請調整。';}
-      finally{submit.disabled=false;}
+      finally{submit.disabled=false;submit.textContent='幫我搭配行程';}
     };
   }
 
   function openCollectionMap(){
     const C=window.TwinCollection22;if(!C)return toast('收藏地圖尚在載入，請稍後再試。');
     const initialGroup=geoFilter?.geoGroup;
-    const mapState={county:['嘉義','新竹'].includes(initialGroup)?initialGroup:'',kind:['attraction','hotel','restaurant'].includes(state.explore.type)?state.explore.type:'',radius:'all',focus:null,scale:1,roads:false};
+    const mapState={county:['嘉義','新竹'].includes(initialGroup)?initialGroup:'',kind:['attraction','hotel','restaurant'].includes(state.explore.type)?state.explore.type:'',radius:'all',focus:null,scale:1,roads:true,provider:'nlsc',panX:0,panY:0};
     const collection=()=>readyEntities().filter(e=>['attraction','hotel','restaurant'].includes(e.entityType)&&!isCollectionEntity(e));
     const draw=()=>{
       const all=collection();let rows=all.filter(e=>C.areaMatch(e,mapState.county)&&(!mapState.kind||e.entityType===mapState.kind));
@@ -1731,26 +1745,39 @@
       const loc=e=>[e.county,e.district].filter(Boolean).join(' ')||'地區待確認';
       const row=(e,showDistance)=>`<article class="c22-map-row ${focus?.id===e.id?'selected':''}"><button type="button" class="c22-row-name" data-c22-select="${esc(e.id)}" ${C.coord(e)?'':'disabled'}><b>${esc(e.name)}</b><small>${esc(loc(e))}・${esc(C.types[e.entityType])}${showDistance&&focus&&e.id!==focus.id?'・直線 '+C.km(focus,e).toFixed(1)+' km':''}${C.coord(e)?'':'・位置待補'}</small></button><div><button type="button" class="btn small" data-c22-detail="${esc(e.id)}">明細</button><button type="button" class="btn small primary" data-c22-add="${esc(e.id)}">＋行程</button></div></article>`;
       if(focus)known.sort((a,b)=>C.km(focus,a)-C.km(focus,b));else known.sort((a,b)=>String(loc(a)).localeCompare(loc(b),'zh-Hant')||String(a.name).localeCompare(b.name,'zh-Hant'));
-      showModal('收藏景點地圖',`<div class="c22-map-tools"><label>地區<select id="c22County"><option value="">全台收藏</option>${['嘉義','新竹',...C.counties].map(x=>`<option value="${esc(x)}" ${x===mapState.county?'selected':''}>${esc(['嘉義','新竹'].includes(x)?x+'縣市':x)}</option>`).join('')}</select></label><label>類型<select id="c22Kind"><option value="">全部</option>${Object.entries(C.types).filter(([t])=>t!=='activity').map(([t,l])=>`<option value="${t}" ${t===mapState.kind?'selected':''}>${l}</option>`).join('')}</select></label><label>附近範圍<select id="c22Radius" ${focus?'':'disabled'}><option value="all">不限</option>${[5,10,20,50].map(n=>`<option value="${n}" ${String(n)===mapState.radius?'selected':''}>${n} km</option>`).join('')}</select></label></div>
+      showModal('收藏景點地圖',`<div class="c24-map-workspace"><div class="c24-map-main"><div class="c24-map-intro"><div><strong>去哪裡玩？</strong><small>從收藏找附近景點、飯店或餐廳</small></div><span class="c24-map-count">${known.length} 個位置</span></div><div class="c22-map-tools"><label>地區<select id="c22County"><option value="">全台收藏</option>${['嘉義','新竹',...C.counties].map(x=>`<option value="${esc(x)}" ${x===mapState.county?'selected':''}>${esc(['嘉義','新竹'].includes(x)?x+'縣市':x)}</option>`).join('')}</select></label><label>類型<select id="c22Kind"><option value="">全部</option>${Object.entries(C.types).filter(([t])=>t!=='activity').map(([t,l])=>`<option value="${t}" ${t===mapState.kind?'selected':''}>${l}</option>`).join('')}</select></label><label>附近範圍<select id="c22Radius" ${focus?'':'disabled'}><option value="all">不限</option>${[5,10,20,50].map(n=>`<option value="${n}" ${String(n)===mapState.radius?'selected':''}>${n} km</option>`).join('')}</select></label></div>
       <div class="c22-map-heading"><div><b>${known.length} 個有位置</b>・${missing.length} 個待補位置${focus?`<small>中心：${esc(focus.name)}（距離為直線）</small>`:''}</div><div><button class="btn small" data-c22-zoom="out" aria-label="縮小地圖">−</button><button class="btn small" data-c22-zoom="in" aria-label="放大地圖">＋</button><button class="btn small" data-c22-reset>重置</button></div></div>
-      <div class="c22-road-row"><button class="btn small" data-c22-roads aria-pressed="${mapState.roads}">${mapState.roads?'關閉道路底圖':'顯示道路底圖'}</button><small>${mapState.roads?'道路底圖需連線，若載入失敗仍保留收藏位置。':'預設輕量離線地圖，可連線查看道路。'}</small></div>
-      ${C.mapHtml(mapRows,focus,mapState.scale,mapState.roads)}
-      <div class="c22-map-source">縣市界線：<a href="https://data.gov.tw/dataset/7442" target="_blank" rel="noopener noreferrer">內政部國土測繪中心</a>（政府資料開放授權條款第1版，簡化圖資）。地圖顯示相對位置，非行車路線；明細可開啟導航。</div>
-      ${focus?`<section class="c22-anchor"><div><small>目前中心</small><strong>${esc(focus.name)}</strong></div><button class="btn small" data-c22-detail="${esc(focus.id)}">明細</button><button class="btn primary small" data-c22-add="${esc(focus.id)}">＋行程</button><button class="btn small" data-c23-map-anchor="${esc(focus.id)}">主軸搭配</button></section>`:''}
+      <div class="c22-road-row"><button class="btn small" data-c22-roads aria-pressed="${mapState.roads}">${mapState.roads?'離線圖':'道路地圖'}</button>${mapState.roads?`<button class="btn small" data-c24-provider>${mapState.provider==='nlsc'?'切換 OSM':'切換台灣地圖'}</button><small>${mapState.provider==='nlsc'?'台灣通用電子地圖':'OpenStreetMap'} · 線上道路底圖</small>`:'<small>輕量離線地圖。可開啟道路地圖。</small>'}</div>
+      ${C.mapHtml(mapRows,focus,mapState.scale,mapState.roads,{x:mapState.panX,y:mapState.panY},mapState.provider)}
+      <p class="c24-map-status" aria-live="polite">${mapState.roads?'可拖曳地圖，使用 ＋／－ 縮放。':'離線相對位置圖。'}</p>
+      <div class="c22-map-source">縣市界線：<a href="https://data.gov.tw/dataset/7442" target="_blank" rel="noopener noreferrer">內政部國土測繪中心</a>（政府資料開放授權條款第1版，簡化圖資）。地圖顯示收藏位置，非行車路線；明細可開啟導航。</div>
+      </div><div class="c24-map-side">${focus?`<section class="c22-anchor"><div><small>目前中心 · ${esc(C.types[focus.entityType])}</small><strong>${esc(focus.name)}</strong><small>${esc(focus.address||loc(focus))}</small></div><button class="btn small" data-c22-detail="${esc(focus.id)}">明細</button><button class="btn primary small" data-c22-add="${esc(focus.id)}">＋行程</button><button class="btn small" data-c23-map-anchor="${esc(focus.id)}">主軸搭配</button><a class="btn small" href="${esc(collectionMapAction(focus).url)}" target="_blank" rel="noopener noreferrer">Google 地圖</a></section>`:''}
       <p class="helper">點地圖標記或清單名稱可將它設為中心，找周邊已收藏的地方。重疊標記顯示筆數。</p>
       <div class="c22-map-list">${known.map(e=>row(e,true)).join('')||'<p class="helper">本區沒有已核實位置的收藏。</p>'}</div>
-      ${missing.length?`<details class="c22-missing"><summary>位置待補（${missing.length}）</summary><p class="helper">仍可查看或加入行程，不會假造地圖位置。</p>${missing.map(e=>row(e,false)).join('')}</details>`:''}`,{wide:true});
+      ${missing.length?`<details class="c22-missing"><summary>位置待補（${missing.length}）</summary><p class="helper">仍可查看或加入行程，不會假造地圖位置。</p>${missing.map(e=>row(e,false)).join('')}</details>`:''}</div></div>`,{wide:true});
       const sheet=modalRoot.querySelector('.modal-sheet');
-      for(const tile of sheet.querySelectorAll('.c22-tile')){const hide=()=>{tile.hidden=true;};tile.addEventListener('error',hide,{once:true});if(tile.complete&&!tile.naturalWidth)hide();}
+      sheet.classList.add('c24-map-sheet');
+      const tiles=[...sheet.querySelectorAll('.c22-tile')],status=sheet.querySelector('.c24-map-status'),surface=sheet.querySelector('.c22-map');
+      const updateTiles=()=>{if(!mapState.roads)return;const loaded=tiles.filter(t=>t.complete&&t.naturalWidth>0).length;const failed=tiles.filter(t=>t.hidden).length;
+        if(tiles.length&&failed===tiles.length)status.textContent='道路底圖目前無法載入，保留離線收藏圖與地標。';
+        else if(loaded&&failed)status.textContent='部分道路圖資未載入，仍可操作收藏地圖。';
+        else if(loaded)status.textContent='拖曳查看附近地區；點標記可查看收藏。';
+      };
+      for(const tile of tiles){const hide=()=>{tile.hidden=true;updateTiles();};tile.addEventListener('error',hide,{once:true});tile.addEventListener('load',updateTiles,{once:true});if(tile.complete&&!tile.naturalWidth)hide();}updateTiles();
+      let drag=null;
+      surface.addEventListener('pointerdown',ev=>{if(ev.target.closest('button,a'))return;drag={id:ev.pointerId,x:ev.clientX,y:ev.clientY};surface.setPointerCapture?.(ev.pointerId);surface.classList.add('c24-dragging');});
+      surface.addEventListener('pointerup',ev=>{if(!drag||drag.id!==ev.pointerId)return;const dx=ev.clientX-drag.x,dy=ev.clientY-drag.y;drag=null;surface.classList.remove('c24-dragging');if(Math.hypot(dx,dy)<8)return;const box=surface.getBoundingClientRect(),p=C.projection(mapRows,focus,mapState.scale,{x:mapState.panX,y:mapState.panY});mapState.panX-=dx/box.width*p.spanX;mapState.panY+=dy/box.height*p.spanY;draw();});
+      surface.addEventListener('pointercancel',()=>{drag=null;surface.classList.remove('c24-dragging');});
       for(const [id,key] of [['c22County','county'],['c22Kind','kind'],['c22Radius','radius']]){
-        sheet.querySelector('#'+id).addEventListener('change',ev=>{mapState[key]=ev.target.value;if(key==='county'){mapState.focus=null;mapState.radius='all';mapState.scale=1;}if(key==='radius')mapState.scale=1;draw();});
+        sheet.querySelector('#'+id).addEventListener('change',ev=>{mapState[key]=ev.target.value;if(key==='county'){mapState.focus=null;mapState.radius='all';mapState.scale=1;}if(key==='radius')mapState.scale=1;mapState.panX=mapState.panY=0;draw();});
       }
       sheet.addEventListener('click',ev=>{
         const t=ev.target.closest('button');if(!t)return;
-        if(t.hasAttribute('data-c22-reset')){Object.assign(mapState,{focus:null,radius:'all',scale:1});draw();}
+        if(t.hasAttribute('data-c22-reset')){Object.assign(mapState,{focus:null,radius:'all',scale:1,panX:0,panY:0});draw();}
         else if(t.hasAttribute('data-c22-roads')){mapState.roads=!mapState.roads;draw();}
+        else if(t.hasAttribute('data-c24-provider')){mapState.provider=mapState.provider==='nlsc'?'osm':'nlsc';draw();}
         else if(t.dataset.c22Zoom){mapState.scale=Math.min(16,Math.max(.5,mapState.scale*(t.dataset.c22Zoom==='in'?1.5:1/1.5)));draw();}
-        else if(t.dataset.c22Pin||t.dataset.c22Select){mapState.focus=t.dataset.c22Pin||t.dataset.c22Select;mapState.scale=t.dataset.c22Cluster>1?Math.min(16,Math.max(2,mapState.scale*1.8)):1;draw();}
+        else if(t.dataset.c22Pin||t.dataset.c22Select){mapState.focus=t.dataset.c22Pin||t.dataset.c22Select;mapState.panX=mapState.panY=0;mapState.scale=t.dataset.c22Cluster>1?Math.min(16,Math.max(2,mapState.scale*1.8)):1;draw();}
         else if(t.dataset.c22Detail){const e=getEntity(t.dataset.c22Detail);closeModal();if(e){rememberExplorePosition(e.id);setView('detail',{entityId:e.id});}}
         else if(t.dataset.c22Add){const id=t.dataset.c22Add;closeModal();void pickTripForEntity(id);}
         else if(t.dataset.c23MapAnchor){const id=t.dataset.c23MapAnchor;closeModal();void openAnchorPlan(id);}

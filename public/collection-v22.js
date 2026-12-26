@@ -53,12 +53,13 @@
   }
   const merc=lat=>180/Math.PI*Math.log(Math.tan(Math.PI/4+Math.max(-85,Math.min(85,lat))*Math.PI/360));
   const invMerc=y=>Math.atan(Math.sinh(y*Math.PI/180))*180/Math.PI;
-  function projection(rows,focus,scale=1){
+  function projection(rows,focus,scale=1,pan={}){
     const pts=rows.filter(coord);let minX=120.0,maxX=122.0,minY=merc(21.85),maxY=merc(25.4);
     if(pts.length){minX=Math.min(...pts.map(e=>e.longitude));maxX=Math.max(...pts.map(e=>e.longitude));minY=Math.min(...pts.map(e=>merc(e.latitude)));maxY=Math.max(...pts.map(e=>merc(e.latitude)));}
-    const centerX=coord(focus)?focus.longitude:(minX+maxX)/2, centerY=coord(focus)?merc(focus.latitude):(minY+maxY)/2;
-    const extentX=coord(focus)?2*Math.max(Math.abs(maxX-centerX),Math.abs(minX-centerX)):maxX-minX;
-    const extentY=coord(focus)?2*Math.max(Math.abs(maxY-centerY),Math.abs(minY-centerY)):maxY-minY;
+    const baseX=coord(focus)?focus.longitude:(minX+maxX)/2, baseY=coord(focus)?merc(focus.latitude):(minY+maxY)/2;
+    const centerX=Math.max(116,Math.min(125,baseX+(Number(pan.x)||0))),centerY=Math.max(merc(20),Math.min(merc(27),baseY+(Number(pan.y)||0)));
+    const extentX=coord(focus)?2*Math.max(Math.abs(maxX-baseX),Math.abs(minX-baseX)):maxX-minX;
+    const extentY=coord(focus)?2*Math.max(Math.abs(maxY-baseY),Math.abs(minY-baseY)):maxY-minY;
     const w=Math.max(extentX*1.18,.12)/scale,h=Math.max(extentY*1.18,.12)/scale;
     const spanY=Math.max(h,w*440/640),spanX=spanY*640/440;
     const left=centerX-spanX/2,right=centerX+spanX/2,bottom=centerY-spanY/2,top=centerY+spanY/2;
@@ -74,8 +75,8 @@
     }
     return tiles.length<=48?tiles:[];
   }
-  function mapHtml(rows,focus,scale=1,roads=false){
-    const p=projection(rows,focus,scale);
+  function mapHtml(rows,focus,scale=1,roads=false,pan={},provider='nlsc'){
+    const p=projection(rows,focus,scale,pan);
     const paths=(globalThis.TwinCollectionBoundaries||[]).map(c=>c.rings.map(r=>{
       return '<path d="'+r.map((q,i)=>(i?'L':'M')+p.x(q[0]).toFixed(1)+' '+p.y(q[1]).toFixed(1)).join(' ')+'Z"><title>'+esc(c.name)+'</title></path>';
     }).join('')).join('');
@@ -90,8 +91,8 @@
     const widthKm=p.spanX*111.32*Math.cos(p.centerLat*Math.PI/180),nice=[.1,.2,.5,1,2,5,10,20,50,100,200].filter(x=>x<=widthKm*.28).at(-1)||.1;
     const scalebar='<div class="c22-scale" style="width:'+Math.min(35,nice/widthKm*100).toFixed(1)+'%">'+nice+' km</div>';
     const tiles=roads?visibleTiles(p):[];
-    const tileHtml=tiles.map(t=>'<img class="c22-tile" alt="" draggable="false" referrerpolicy="strict-origin-when-cross-origin" src="https://tile.openstreetmap.org/'+t.z+'/'+t.x+'/'+t.y+'.png" style="left:'+t.left.toFixed(4)+'%;top:'+t.top.toFixed(4)+'%;width:'+(t.width+.15).toFixed(4)+'%;height:'+(t.height+.15).toFixed(4)+'%">').join('');
-    const attribution=roads?'<a class="c22-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>':'';
+    const tileHtml=tiles.map(t=>'<img class="c22-tile" alt="" draggable="false" referrerpolicy="strict-origin-when-cross-origin" src="'+(provider==='osm'?'https://tile.openstreetmap.org/'+t.z+'/'+t.x+'/'+t.y+'.png':'https://wmts.nlsc.gov.tw/wmts/EMAP/default/GoogleMapsCompatible/'+t.z+'/'+t.y+'/'+t.x)+'" style="left:'+t.left.toFixed(4)+'%;top:'+t.top.toFixed(4)+'%;width:'+(t.width+.15).toFixed(4)+'%;height:'+(t.height+.15).toFixed(4)+'%">').join('');
+    const attribution=roads?(provider==='osm'?'<a class="c22-osm" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap contributors</a>':'<a class="c22-osm" href="https://maps.nlsc.gov.tw/S09SOA/pro/Wmts_ajax_main.jsp" target="_blank" rel="noopener noreferrer">底圖：內政部國土測繪中心</a>'):'';
     return '<div class="c22-map" role="group" aria-label="收藏地點座標地圖"><svg viewBox="0 0 640 440" aria-hidden="true" preserveAspectRatio="none">'+paths+'</svg>'+tileHtml+groups.map(pin).join('')+scalebar+attribution+'<div class="c22-map-legend">● 景點　<span>● 住宿</span>　<em>● 餐廳</em></div></div>';
   }
   globalThis.TwinCollection22=Object.freeze({types,counties,esc,coord,county,norm,url,km,areaMatch,duplicate,parseRecommendations,buildImportedEntity,practical,projection,visibleTiles,mapHtml});
