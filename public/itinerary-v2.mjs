@@ -353,6 +353,16 @@ async function openList() {
   }
 }
 
+function openAnchorDraft(result){
+  if(!result||!Array.isArray(result.plan)||!result.plan.length)throw Error('行程草稿不完整');
+  ui.navigation++;ui.flex=newFlex();
+  ui.flex.plan=result.plan;ui.flex.title=result.title;
+  ui.flex.start=result.plan[0].date;ui.flex.mode='plan';ui.flex.editing=false;ui.flex.dirty=true;
+  ui.flex.notice='這是自動搭配的草稿。車程依直線距離粗估，並非即時導航；營業／適齡限制請出發前核對。';
+  ui.flex.anchorWarnings=result.warnings||[];
+  ui.screen='flex';render();window.scrollTo({top:0,behavior:'instant'});
+}
+
 function startFlex(){
   ui.navigation++;ui.flex=newFlex();ui.screen='flex';render();window.scrollTo({top:0,behavior:'instant'});
 }
@@ -804,6 +814,7 @@ window.TwinItineraryV2 = Object.freeze({
   planFromExternal,
   startSimple,
   startFlex,
+  openAnchorDraft,
   importLegacyNotes,
   version: 'J2A-1'
 });
