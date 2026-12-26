@@ -12,3 +12,24 @@
 .c24-map-sheet.modal-sheet.wide{width:min(1160px,calc(100vw - 24px));max-width:1160px}.c24-map-intro{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:2px 0 13px}.c24-map-intro strong{font-size:22px;letter-spacing:-.5px;color:#2e513b;display:block}.c24-map-intro small{display:block;font-size:12px;color:#68796b;margin-top:4px}.c24-map-count{background:#e7f0e3;color:#315b3b;padding:8px 10px;border-radius:999px;font-size:12px;font-weight:700;white-space:nowrap}.c24-map-workspace{display:grid;gap:16px}.c24-map-main,.c24-map-side{min-width:0}.c24-map-main .c22-map{width:100%;max-width:none;max-height:none;aspect-ratio:640/440;cursor:grab;touch-action:none;border-radius:16px;box-shadow:0 3px 12px #263c2530}.c24-map-main .c22-map.c24-dragging{cursor:grabbing}.c24-map-status{font-size:12px;color:#55705a;line-height:1.45;margin:7px 2px}.c24-map-side .c22-anchor{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;border:1px solid #c9dbbe;padding:12px;margin-top:0}.c24-map-side .c22-anchor>div{grid-column:1/-1}.c24-map-side .c22-anchor strong{font-size:18px;margin:4px 0}.c24-map-side .c22-anchor .btn{text-align:center;justify-content:center}.c24-map-side .c22-map-row{padding:12px 2px}.c24-map-side .c22-map-list{max-height:480px}.c24-map-side .c22-map-row.selected{border-radius:10px}.c24-map-side>.helper{margin:6px 0}.c24-map-main .c22-road-row small{font-size:11px}.c24-map-main .c22-road-row button{white-space:nowrap}
 @media(min-width:850px){.c24-map-workspace{grid-template-columns:minmax(0,1.65fr) minmax(280px,1fr);align-items:start}.c24-map-side{padding:8px 10px 8px 12px;background:#f8faf5;border-radius:15px;border:1px solid #e5e9de}.c24-map-side .c22-map-list{max-height:530px}}
 @media(max-width:849px){.c24-map-sheet.modal-sheet.wide{width:100%;max-width:100%}.c24-map-main .c22-map{aspect-ratio:640/440}.c24-map-side .c22-map-list{max-height:380px}.c24-map-side .c22-anchor{grid-template-columns:repeat(2,minmax(0,1fr))}.c24-map-intro strong{font-size:19px}.c24-map-intro{margin-bottom:8px}}
+
+/* v2.5: a stable interactive viewport. Leaflet owns map pane transforms; the
+   modal and list stay mounted for every map gesture. */
+.c25-map .c25-map-canvas{position:absolute;inset:0;z-index:1;isolation:isolate;background:#e1eef0;touch-action:none}
+.c25-map .c25-fallback-map{position:absolute;inset:0;z-index:1}
+.c25-map .c25-fallback-map>.c22-map{width:100%;height:100%;aspect-ratio:auto;border:0;margin:0;box-shadow:none}
+.c25-map [hidden],.c22-road-row [hidden]{display:none!important}
+.c25-map .leaflet-container{font-family:inherit;outline-offset:-2px;background:#e1eef0}
+.c25-map .leaflet-marker-pane{pointer-events:none}
+.c25-map .c25-marker{background:transparent;border:0;cursor:pointer;pointer-events:auto;display:grid;place-items:center}
+.c25-pin{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:28px;height:28px;padding:0 3px;border:2px solid #fff;border-radius:100px;background:#44775e;color:#fff;font:800 11px/1 sans-serif;box-shadow:0 2px 5px #1d332c55}
+.c25-pin.hotel{background:#ab8039}.c25-pin.restaurant{background:#b65e44}.c25-pin.cluster{background:#336371;min-width:30px}.c25-pin.active{outline:3px solid #263d34}
+.c25-pin-name{position:absolute;top:50%;left:calc(100% + 2px);transform:translateY(-50%);max-width:132px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#ffffffec;color:#23332b;box-shadow:0 1px 4px #33433322;padding:3px 5px;border-radius:5px;font-size:10px;font-weight:700;pointer-events:none}
+.c25-map .leaflet-control-scale-line{font-size:10px;color:#31483b;background:#ffffffd0;border-color:#31483b}
+.c25-map .leaflet-control-attribution{display:none}
+.c25-cluster-popup{min-width:140px;max-height:240px;overflow:auto;display:grid;gap:4px;padding:4px 0}
+.c25-cluster-popup strong{color:#2e513b;font-size:13px;margin-bottom:3px}
+.c25-cluster-option{border:1px solid #d9e3d6;background:#f5f8f3;border-radius:8px;padding:7px 9px;text-align:left;font:inherit;font-size:12px;color:#263e32;cursor:pointer;line-height:1.45}
+.c25-cluster-option:hover,.c25-cluster-option:focus-visible{background:#e5f0e0}.c25-zoom-option{color:#356a52;font-weight:700}
+.c25-map .leaflet-popup-content{margin:14px 18px 12px 14px;line-height:1.4}
+.c25-map{scroll-margin-block:84px;overscroll-behavior:contain}
