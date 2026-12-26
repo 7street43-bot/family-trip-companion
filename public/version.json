@@ -1,7 +1,7 @@
 {
-  "version": "4.5.0-personal-v2.4",
-  "cache": "twin-trip-personal-v2.4",
+  "version": "4.5.0-personal-v2.5",
+  "cache": "twin-trip-personal-v2.5",
   "builtAt": "2026-12-26",
   "channel": "PERSONAL",
-  "previewFeature": "home-road-map-v24"
+  "previewFeature": "smooth-collection-map-v25"
 }
