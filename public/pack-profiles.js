@@ -10,13 +10,6 @@
  const itemKey=id=>ITEM+id,checkKey=id=>CHECK+id;
  const contextKey=id=>id===DAY?'packContextTripId':'packContextTripId:'+id;
  const itemProfile=item=>item.profileId||DAY;
- const itemCategory=item=>text(item?.cat)||'其他';
- // Existing labels retain their exact values; default categories remain selectable
- // even when the last item in a category is removed.
- function categories(items=[],profileId=DAY){
-  const defaults=['衛生','衣物','飲食','其他',...(profileId===MULTI?['住宿與過夜']:[])];
-  return [...new Set([...items.map(itemCategory),...defaults])];
- }
  // Non-day records live as individual settings records. Older installed versions
  // only see the original packItems/packState collections and cannot reset new lists.
  function mergeItems(dayItems=[],settings={}){
@@ -56,5 +49,5 @@
   const stale=!!(trip?.id&&done&&String(settings[contextKey(id)]||'')!==String(trip.id));
   return {rows,done,total:rows.length,stale,pct:rows.length?Math.round(done/rows.length*100):0};
  }
- g.TwinPackProfiles=Object.freeze({DAY,MULTI,metaKey,tripKey,itemKey,checkKey,contextKey,itemProfile,itemCategory,categories,mergeItems,mergeChecks,profiles,profileForTrip,multiSeed,itemsFor,progress});
+ g.TwinPackProfiles=Object.freeze({DAY,MULTI,metaKey,tripKey,itemKey,checkKey,contextKey,itemProfile,mergeItems,mergeChecks,profiles,profileForTrip,multiSeed,itemsFor,progress});
 })(globalThis);
