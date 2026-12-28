@@ -178,3 +178,11 @@
 .family-share-row strong,.family-share-row small{display:block;font-size:13px;overflow-wrap:anywhere}.family-share-row small{font-size:12px;color:#6c786e;margin-top:4px}.family-share-row button{flex:none}
 .family-share-stale{position:fixed;inset:0;background:#172b23b0;z-index:99999;display:grid;place-items:center;padding:20px}
 .family-share-stale>div{width:min(100%,420px);border-radius:20px;background:#fffdf7;padding:25px;box-shadow:0 20px 60px #18291f50}.family-share-stale h2{margin-top:0}.family-share-stale p{line-height:1.65}
+
+/* v2.6 isolated: category-level add and compact explicit maintenance. */
+.pack-group-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.pack-group-title>span{min-width:0;overflow-wrap:anywhere}.pack-group-add{min-height:44px;min-width:74px;flex:0 0 auto;color:var(--primary-dark)}
+.pack-row-tools{display:flex;align-items:center}.pack-row .pack-quick-edit{min-width:44px;min-height:44px;padding:0 10px;font-size:1.18rem;background:transparent;border:1px solid transparent;color:var(--primary-dark)}.pack-row .pack-quick-edit:hover,.pack-row .pack-quick-edit:focus-visible{border-color:var(--line);background:var(--surface)}
+.pack-row .pack-delete-text{min-height:44px;min-width:48px}.pack-row .row-actions .btn{white-space:nowrap}.pack-row .pack-label{min-width:0}
+#packCustomCategoryField[hidden]{display:none!important}
+@media(max-width:360px){.pack-row .row-actions{gap:3px}.pack-row .row-actions .btn{padding-inline:6px}.pack-row .drag-handle{width:25px}}
