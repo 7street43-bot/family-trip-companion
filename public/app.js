@@ -417,7 +417,6 @@
     if(profile===TwinPackProfiles.DAY)return TwinDB.bulkPut('packItems',items);
     return TwinDB.bulkPut('settings',items.map(item=>({key:TwinPackProfiles.itemKey(item.id),value:item})));
   }
-  async function removePackRecord(profile,id,check=false){return profile===TwinPackProfiles.DAY?TwinDB.remove(check?'packState':'packItems',id):TwinDB.remove('settings',(check?TwinPackProfiles.checkKey:TwinPackProfiles.itemKey)(id));}
   function markLocalSync(){void import('./trip-flex-sync.mjs').then(m=>m.markTripDirty()).catch(()=>{});}
   async function finishPack(message){await reloadData();if(state.view==='pack'||state.view==='home')render();markLocalSync();if(message)toast(message);}
   async function withPackChange(work){if(state.packBusy)return;state.packBusy=true;
@@ -2048,14 +2047,14 @@
   function packCheckedMap() { return Object.fromEntries(state.packState.map(x=>[x.itemId,!!x.checked])); }
   function renderPack() {
     const id=currentPackId(),checkedMap=packCheckedMap(),trip=getUpcomingTrip(),p=profileProgress(id,trip),rows=p.rows;
-    const assigned=TwinPackProfiles.profileForTrip(state.settings,trip),onlyPending=state.packOnlyPending&&!state.packEdit&&!p.stale,visible=onlyPending?rows.filter(x=>!checkedMap[x.id]):rows,cats=[...new Set(visible.map(x=>x.cat||'其他'))];
+    const assigned=TwinPackProfiles.profileForTrip(state.settings,trip),onlyPending=state.packOnlyPending&&!state.packEdit&&!p.stale,visible=onlyPending?rows.filter(x=>!checkedMap[x.id]):rows,cats=[...new Set(visible.map(TwinPackProfiles.itemCategory))];
     return `${offlineBanner()}<div class="page-title-row"><div><h1 class="page-title">外出包</h1><p class="page-subtitle">依旅行型態，帶對需要的物品。</p></div><button class="btn soft" data-pack-edit>${state.packEdit?'完成編輯':'編輯清單'}</button></div>
       <div class="pack-profile-panel"><div class="pack-profile-tabs" aria-label="外出包清單">${packProfiles().map(profile=>`<button class="btn ${id===profile.id?'primary':'soft'}" aria-pressed="${id===profile.id}" data-pack-profile="${esc(profile.id)}">${esc(profile.name)}</button>`).join('')}<button class="btn soft" data-pack-new-profile>＋ 新增清單</button></div>
-      <div class="pack-profile-caption">${state.packEdit?`<button class="btn small" data-pack-rename-profile>修改清單名稱</button>${![TwinPackProfiles.DAY,TwinPackProfiles.MULTI].includes(id)?'<button class="btn small danger" data-pack-delete-profile>刪除自訂清單</button>':''}`:''}${trip?`<span>${id===assigned?'本趟使用此清單':'正在查看另一份清單'} · ${esc(trip.title)}</span>${id!==assigned?`<button class="btn small primary" data-pack-assign>套用本趟</button>`:''}`:'<span>各清單的項目及勾選相互獨立</span>'}</div></div>
+      <div class="pack-profile-caption">${state.packEdit?`<button class="btn small" data-pack-rename-profile>修改清單名稱</button><button class="btn small" data-pack-copy-profile>複製此清單</button>${![TwinPackProfiles.DAY,TwinPackProfiles.MULTI].includes(id)?'<button class="btn small danger" data-pack-delete-profile>刪除自訂清單</button>':'<small>內建清單保留，可編輯或複製</small>'}`:''}${trip?`<span>${id===assigned?'本趟使用此清單':'正在查看另一份清單'} · ${esc(trip.title)}</span>${id!==assigned?`<button class="btn small primary" data-pack-assign>套用本趟</button>`:''}`:'<span>各清單的項目及勾選相互獨立</span>'}</div></div>
       ${p.stale?`<div class="pack-context-warning"><div><strong>勾選來自之前的旅程</strong><small>你可以沿用，或只重置這份清單。</small></div><div><button class="btn small" data-pack-adopt="${esc(trip?.id||'')}">沿用勾選</button><button class="btn primary small" data-pack-reset-for-trip="${esc(trip?.id||'')}">重新準備</button></div></div>`:''}
       <div class="pack-progress pack-profile-progress"><div><strong>${p.stale?'待確認':`已確認 ${p.done}／${p.total}`}</strong><button class="btn small" data-pack-simple-reset>重新勾選</button></div><div class="progress-line"><span style="width:${p.pct}%"></span></div><div class="helper">${p.pct}%${p.done===p.total&&p.total?'・都準備好了':''} · ${esc(packDisplayName(id))}</div></div>
       ${!state.packEdit&&!p.stale?`<div class="pack-view-filter"><button class="chip ${!onlyPending?'primary-active':''}" data-pack-only="all" aria-pressed="${!onlyPending}">全部 ${p.total}</button><button class="chip ${onlyPending?'primary-active':''}" data-pack-only="pending" aria-pressed="${onlyPending}">尚未準備 ${p.total-p.done}</button></div>`:''}
-      ${cats.map(cat=>`<section class="pack-group"><div class="pack-group-title">${esc(cat)}（${rows.filter(x=>x.cat===cat&&checkedMap[x.id]).length}/${rows.filter(x=>x.cat===cat).length}）</div><div class="pack-list" data-pack-group="${esc(cat)}">${visible.filter(x=>x.cat===cat).map(item=>packRow(item,checkedMap[item.id],p.stale)).join('')}</div></section>`).join('')}
+      ${cats.map(cat=>`<section class="pack-group"><div class="pack-group-title"><span>${esc(cat)}（${rows.filter(x=>TwinPackProfiles.itemCategory(x)===cat&&checkedMap[x.id]).length}/${rows.filter(x=>TwinPackProfiles.itemCategory(x)===cat).length}）</span><button type="button" class="btn small pack-group-add" data-add-pack data-pack-category="${esc(cat)}" aria-label="新增至${esc(cat)}">＋ 新增</button></div><div class="pack-list" data-pack-group="${esc(cat)}">${visible.filter(x=>TwinPackProfiles.itemCategory(x)===cat).map(item=>packRow(item,checkedMap[item.id],p.stale)).join('')}</div></section>`).join('')}
       ${!rows.length?'<div class="empty-state">這份清單還沒有項目，新增你想帶的東西吧！</div>':onlyPending&&!visible.length?'<div class="empty-state"><h3>全部準備好了！</h3><button class="btn" data-pack-only="all">查看完整清單</button></div>':''}
       <div class="section"><button class="btn primary full" data-add-pack>＋ 新增項目</button></div>`;
   }
@@ -2063,7 +2062,7 @@
     return `<div class="pack-row ${checked?'checked':''}" data-pack-id="${esc(item.id)}">
       ${state.packEdit?`<div class="drag-handle" data-pack-drag="${esc(item.id)}">≡</div>`:`<input class="pack-check" id="check-${esc(item.id)}" type="checkbox" data-pack-check="${esc(item.id)}" ${checked?'checked':''} ${stale?'disabled':''} aria-label="${esc(item.label)}" />`}
       <label class="pack-label" for="check-${esc(item.id)}">${esc(item.label)}</label>
-      ${state.packEdit?`<div class="row-actions"><button class="btn small" data-edit-pack-item="${esc(item.id)}" aria-label="編輯 ${esc(item.label)}">編輯</button><button class="delete-btn" data-delete-pack="${esc(item.id)}" aria-label="刪除 ${esc(item.label)}">⌫</button></div>`:`<span class="badge">${esc(item.cat||'其他')}</span>`}
+      ${state.packEdit?`<div class="row-actions"><button class="btn small" data-edit-pack-item="${esc(item.id)}" aria-label="編輯 ${esc(item.label)}">編輯</button><button class="btn small danger pack-delete-text" data-delete-pack="${esc(item.id)}" aria-label="刪除 ${esc(item.label)}">刪除</button></div>`:`<div class="pack-row-tools"><button class="btn small pack-quick-edit" data-edit-pack-item="${esc(item.id)}" aria-label="維護 ${esc(item.label)}" title="編輯、移動分類、刪除">⋯</button></div>`}
     </div>`;
   }
 
@@ -3394,19 +3393,28 @@
     Promise.resolve().then(action).catch(()=>toast('暫時無法開啟行程，請再試一次。'));
   }
 
-  function packItemForm(item=null) {
-    const profileId=currentPackId();
-    showModal(item?'編輯外出包項目':'新增外出包項目', `<form id="packAddForm" class="form-grid"><p>清單：${esc(packDisplayName(profileId))}</p><div class="field"><label for="simplePackLabel">要帶什麼？</label><input id="simplePackLabel" name="label" maxlength="100" value="${esc(item?.label||'')}" required /></div><div class="field"><label for="simplePackCat">分類</label><input id="simplePackCat" name="cat" maxlength="40" value="${esc(item?.cat||'其他')}" list="packCategories"><datalist id="packCategories">${[...new Set(selectedPackItems(profileId).map(x=>x.cat||'其他'))].map(c=>`<option value="${esc(c)}"></option>`).join('')}</datalist></div><button class="btn primary">儲存項目</button></form>`);
-    $('#packAddForm').addEventListener('submit',async ev=>{ev.preventDefault();const fd=new FormData(ev.currentTarget);const label=String(fd.get('label')||'').trim(),cat=String(fd.get('cat')||'').trim()||'其他';if(!label)return toast('請輸入項目名稱');
-      await withPackChange(async()=>{await ensurePackMaterialized(profileId);const now=new Date().toISOString(),old=item?await readPackRecord(profileId,item.id):null;if(item&&!old)throw Error('item changed');const next={...(old||{id:uuid('pack'),profileId,order:Math.max(0,...selectedPackItems(profileId).map(x=>Number(x.order)||0))+1,createdAt:now}),label,cat,updatedAt:now};await putPackItems(profileId,[next]);closeModal();await finishPack(item?'已更新項目':'已新增項目');});
+  function packItemForm(item=null,preferredCategory='') {
+    const profileId=currentPackId(),cats=TwinPackProfiles.categories(selectedPackItems(profileId),profileId),initial=item?TwinPackProfiles.itemCategory(item):(preferredCategory||'其他');
+    if(!cats.includes(initial))cats.unshift(initial);
+    let newChoice='__new_category__';while(cats.includes(newChoice))newChoice+='_';
+    showModal(item?'編輯外出包項目':'新增外出包項目', `<form id="packAddForm" class="form-grid"><p>清單：<strong>${esc(packDisplayName(profileId))}</strong></p><div class="field"><label for="simplePackLabel">要帶什麼？</label><input id="simplePackLabel" name="label" maxlength="100" value="${esc(item?.label||'')}" required /></div><div class="field"><label for="simplePackCat">分類</label><select id="simplePackCat" name="cat">${cats.map(c=>`<option value="${esc(c)}" ${c===initial?'selected':''}>${esc(c)}</option>`).join('')}<option value="${esc(newChoice)}">＋ 自訂新分類</option></select></div><div class="field" id="packCustomCategoryField" hidden><label for="packCustomCategory">新分類名稱</label><input id="packCustomCategory" name="customCat" maxlength="40" placeholder="例如：露營用品" disabled></div><button class="btn primary" type="submit">儲存項目</button>${item?`<button class="btn danger pack-delete-text" type="button" data-delete-pack="${esc(item.id)}">刪除這個項目</button>`:''}</form>`);
+    const selector=$('#simplePackCat'),custom=$('#packCustomCategory'),field=$('#packCustomCategoryField');
+    selector.addEventListener('change',()=>{const active=selector.value===newChoice;field.hidden=!active;custom.disabled=!active;custom.required=active;if(active)custom.focus();});
+    $('#packAddForm').addEventListener('submit',async ev=>{ev.preventDefault();const fd=new FormData(ev.currentTarget),label=String(fd.get('label')||'').trim(),choice=String(fd.get('cat')||'');const cat=choice===newChoice?String(fd.get('customCat')||'').trim():choice;if(!label)return toast('請輸入項目名稱');if(!cat||cat.length>40)return toast('請選擇或輸入分類');
+      if(choice!==newChoice&&!cats.includes(choice))return toast('請選擇清單中的分類');
+      await withPackChange(async()=>{await ensurePackMaterialized(profileId);const now=new Date().toISOString(),old=item?await readPackRecord(profileId,item.id):null;if(item&&!old)throw Error('item changed');if(item&&String(old.updatedAt||'')!==String(item.updatedAt||''))return toast('項目已變更，請重新開啟編輯。');const next={...(old||{id:uuid('pack'),profileId,order:Math.max(0,...selectedPackItems(profileId).map(x=>Number(x.order)||0))+1,createdAt:now}),label,cat,updatedAt:now};await putPackItems(profileId,[next]);closeModal();await finishPack(item?'已更新項目':'已新增至'+cat);});
     });
   }
-  function packProfileForm(rename=false){
-    const active=currentPackId(),name=rename?packDisplayName(active):'';
-    showModal(rename?'修改清單名稱':'新增自訂清單',`<form id="packProfileForm" class="form-grid"><label for="packProfileName">清單名稱</label><input id="packProfileName" name="name" value="${esc(name)}" maxlength="30" placeholder="例如：露營、海外旅行" required>${rename?'':`<label for="packProfileCopy">起始項目</label><select id="packProfileCopy" name="copy"><option value="">建立空白清單</option>${packProfiles().map(x=>`<option value="${esc(x.id)}">複製 ${esc(x.name)}</option>`).join('')}</select><p class="helper">只複製項目，不複製勾選狀態。</p>`}<button class="btn primary">儲存清單</button></form>`);
+  function packDeleteConfirm(item){
+    const profileId=currentPackId();showModal('刪除「'+item.label+'」？',`<p>只會移除「${esc(packDisplayName(profileId))}」中的這個項目及其勾選，其他清單和行程不變。</p><div class="form-actions"><button class="btn" data-close-modal>取消</button><button class="btn danger" id="packConfirmDeleteItem">確認刪除</button></div>`);
+    $('#packConfirmDeleteItem').addEventListener('click',()=>withPackChange(async()=>{await ensurePackMaterialized(profileId);const result=await TwinDB.deletePackItem(profileId,item.id,item);if(result.status!=='deleted'){closeModal();await finishPack('項目已變更，請重新確認');return;}closeModal();await finishPack();toast('已刪除','復原',async()=>{await withPackChange(async()=>{const undo=await TwinDB.restorePackItem(profileId,result.item,result.check);await finishPack(undo.status==='restored'?'已復原':'項目已有變更，未覆蓋新資料');});},8000);}));
+  }
+  function packProfileForm(rename=false,copy=false){
+    const active=currentPackId(),name=rename?packDisplayName(active):copy?packDisplayName(active).slice(0,25)+'（副本）':'';
+    showModal(rename?'修改清單名稱':copy?'複製清單':'新增自訂清單',`<form id="packProfileForm" class="form-grid"><label for="packProfileName">清單名稱</label><input id="packProfileName" name="name" value="${esc(name)}" maxlength="30" placeholder="例如：露營、海外旅行" required>${rename?'':`<label for="packProfileCopy">起始項目</label><select id="packProfileCopy" name="copy"><option value="">建立空白清單</option>${packProfiles().map(x=>`<option value="${esc(x.id)}" ${copy&&x.id===active?'selected':''}>複製 ${esc(x.name)}</option>`).join('')}</select><p class="helper">只複製項目，不複製勾選狀態。</p>`}<button class="btn primary">儲存清單</button></form>`);
     $('#packProfileForm').addEventListener('submit',async ev=>{ev.preventDefault();const fd=new FormData(ev.currentTarget),name=String(fd.get('name')||'').trim(),from=String(fd.get('copy')||'');if(!name)return toast('請輸入清單名稱');
       if(packProfiles().some(x=>x.name===name&&(!rename||x.id!==active)))return toast('已有相同名稱的清單');
-      await withPackChange(async()=>{if(rename){await ensurePackMaterialized(active);await TwinDB.put('settings',{key:TwinPackProfiles.metaKey(active),value:{name}});}else{const id=uuid('pack-list'),now=new Date().toISOString();const rows=from?selectedPackItems(from).map((x,i)=>({...x,id:uuid('pack'),profileId:id,order:i+1,createdAt:now,updatedAt:now})):[];await TwinDB.initPackProfile({key:TwinPackProfiles.metaKey(id),value:{name}},rows);state.packProfile=id;}closeModal();await finishPack('清單已儲存');});
+      await withPackChange(async()=>{if(rename){await ensurePackMaterialized(active);const old=await TwinDB.get('settings',TwinPackProfiles.metaKey(active));await TwinDB.put('settings',{key:TwinPackProfiles.metaKey(active),value:{...(old?.value||{}),name}});}else{const id=uuid('pack-list'),now=new Date().toISOString();const rows=from?selectedPackItems(from).map((x,i)=>({...x,id:uuid('pack'),profileId:id,order:i+1,createdAt:now,updatedAt:now})):[];await TwinDB.initPackProfile({key:TwinPackProfiles.metaKey(id),value:{name}},rows);state.packProfile=id;state.packOnlyPending=false;}closeModal();await finishPack('清單已儲存');});
     });
   }
   async function resetSelectedPack(tripId=''){
@@ -3684,7 +3692,7 @@
     }));
   }
   function setupPackDrag() {
-    $$('.drag-handle[data-pack-drag]').forEach(handle=>setupPointerDrag(handle,'.pack-row',`.pack-list[data-pack-group="${CSS.escape(handle.closest('.pack-group').querySelector('.pack-group-title').textContent.replace(/（.*$/,''))}"]`,async orderedIds=>{
+    $$('.drag-handle[data-pack-drag]').forEach(handle=>setupPointerDrag(handle,'.pack-row',`.pack-list[data-pack-group="${CSS.escape(handle.closest('.pack-list').dataset.packGroup)}"]`,async orderedIds=>{
       const id=currentPackId();await withPackChange(async()=>{await ensurePackMaterialized(id);const all=selectedPackItems(id),moved=orderedIds.map(key=>all.find(x=>x.id===key)).filter(Boolean),slots=all.filter(x=>orderedIds.includes(x.id)).map(x=>x.order);if(moved.length!==slots.length)return;await putPackItems(id,moved.map((x,i)=>({...x,order:slots[i],updatedAt:new Date().toISOString()})));await finishPack('順序已更新');});
     }));
   }
@@ -3762,6 +3770,7 @@
     if(t.matches('[data-confirm-pack-delete]')){const id=t.dataset.confirmPackDelete;await withPackChange(async()=>{const result=await TwinDB.deleteCustomPackProfile(id);closeModal();if(result.status==='assigned'){toast('此清單已套用至行程，請先改用其他清單再刪除。','',null,6000);return;}state.packEdit=false;state.packOnlyPending=false;state.packProfile=TwinPackProfiles.profileForTrip(state.settings,getUpcomingTrip());await finishPack('已刪除自訂清單，其他清單不變');});return;}
     if(t.matches('[data-pack-new-profile]'))return packProfileForm(false);
     if(t.matches('[data-pack-rename-profile]'))return packProfileForm(true);
+    if(t.matches('[data-pack-copy-profile]'))return packProfileForm(false,true);
     if(t.matches('[data-pack-assign]')){const trip=getUpcomingTrip(),id=currentPackId();if(trip)await withPackChange(async()=>{await TwinDB.put('settings',{key:TwinPackProfiles.tripKey(trip.id),value:id});await finishPack('已套用這趟旅程');});return;}
     if(t.matches('[data-edit-pack-item]')){const item=selectedPackItems().find(x=>x.id===t.dataset.editPackItem);if(item)packItemForm(item);return;}
     if(t.matches('[data-pack-adopt]')){const id=currentPackId();await withPackChange(async()=>{await ensurePackMaterialized(id);await TwinDB.put('settings',{key:TwinPackProfiles.contextKey(id),value:String(t.dataset.packAdopt||'')});await finishPack('已沿用這份清單的勾選');});return;}
@@ -3819,8 +3828,8 @@
     if (t.matches('[data-nav-next]')) { const trip=state.itineraries.find(x=>x.id===t.dataset.navNext),s=nextStop(trip),p=stopPlaceObj(s),url=placeMapsUrl(p); if(url)window.open(url,'_blank','noopener');else toast('下一站尚未有可用地圖資料');return; }
     if (t.matches('[data-pack-edit]')) { state.packEdit=!state.packEdit;return render(); }
     if (t.matches('[data-pack-menu]')) return packMenu();
-    if (t.matches('[data-add-pack]')) return packItemForm();
-    if (t.matches('[data-delete-pack]')) {const id=currentPackId();const item=selectedPackItems(id).find(x=>x.id===t.dataset.deletePack);if(!item)return;await withPackChange(async()=>{await ensurePackMaterialized(id);const existing=await readPackRecord(id,item.id),ps=await readPackRecord(id,item.id,true);if(!existing)return;await removePackRecord(id,item.id);await removePackRecord(id,item.id,true);await finishPack();toast('已刪除','復原',async()=>{await putPackItems(id,[existing]);if(ps)await TwinDB.writePackChecks([ps],null,id);await finishPack('已復原');},5000);});return;}
+    if (t.matches('[data-add-pack]')) return packItemForm(null,t.dataset.packCategory||'');
+    if (t.matches('[data-delete-pack]')) {const item=selectedPackItems().find(x=>x.id===t.dataset.deletePack);if(item)packDeleteConfirm(item);return;}
     if(t.matches('[data-reset-pack]')){await withPackChange(()=>resetSelectedPack(getUpcomingTrip()?.id||''));return;}
     if (t.matches('[data-cloud-login]')) { toast('登入功能尚未載入，請重新整理 App 後再試。');return; }
     if (t.matches('[data-cloud-sync]')) { try{const r=await cloudSyncAndRefresh();settingsModal();toast(r.status==='busy'?'同步正在進行，請稍候。':`同步完成｜下載 ${r.pulled||0} 筆、上傳 ${r.pushed||0} 筆、刪除同步 ${r.deleted||0} 筆`);}catch(err){hydrateCloudSyncSettings();toast(/conflict/i.test(String(err))?'部分資料同步衝突，兩方版本保留；其他資料已接續處理。':'同步未完成，資料仍保留本機，稍後可再試。','',null,9000);}return; }

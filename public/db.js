@@ -213,6 +213,32 @@
     catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
   }
 
+  // Delete an item and its checked state together. Confirmed details are compared
+  // inside the transaction, and an undo never overwrites a newer item or check.
+  async function deletePackItem(profileId,id,expected){
+    const db=await openDB(),tx=db.transaction(['packItems','packState','settings','meta'],'readwrite'),done=txDone(tx);
+    try{
+      await guard(tx);
+      const day=profileId==='day',settings=tx.objectStore('settings'),items=day?tx.objectStore('packItems'):settings,checks=day?tx.objectStore('packState'):settings;
+      const itemKey=day?id:'packProfileItem:'+id,checkKey=day?id:'packProfileCheck:'+id;
+      const row=await reqP(items.get(itemKey)),item=day?row:row?.value;
+      if(!item||(item.profileId||'day')!==profileId||item.label!==expected?.label||String(item.cat||'')!==String(expected?.cat||'')||String(item.updatedAt||'')!==String(expected?.updatedAt||'')){await done;return {status:'changed'};}
+      const checkRow=await reqP(checks.get(checkKey)),check=day?checkRow:checkRow?.value;
+      items.delete(itemKey);checks.delete(checkKey);stamp(tx);await done;announce();return {status:'deleted',item,check};
+    }catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
+  }
+  async function restorePackItem(profileId,item,check){
+    const db=await openDB(),tx=db.transaction(['packItems','packState','settings','meta'],'readwrite'),done=txDone(tx);
+    try{
+      await guard(tx);
+      const day=profileId==='day',settings=tx.objectStore('settings'),items=day?tx.objectStore('packItems'):settings,checks=day?tx.objectStore('packState'):settings;
+      if((item?.profileId||'day')!==profileId||!item?.id||(!day&&!await reqP(settings.get('packProfile:'+profileId)))){await done;return {status:'changed'};}
+      const itemKey=day?item.id:'packProfileItem:'+item.id,checkKey=day?item.id:'packProfileCheck:'+item.id;
+      if(await reqP(items.get(itemKey))||await reqP(checks.get(checkKey))){await done;return {status:'changed'};}
+      items.put(day?item:{key:itemKey,value:item});if(check)checks.put(day?check:{key:checkKey,value:check});
+      stamp(tx);await done;announce();return {status:'restored'};
+    }catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
+  }
   async function deleteCustomPackProfile(profileId){
     if(!profileId||['day','multi'].includes(profileId))throw Error('builtin_profile');
     const db=await openDB(),tx=db.transaction(['settings','itineraries','meta'],'readwrite'),done=txDone(tx);
@@ -274,5 +300,5 @@
       return {key:backupKey,savedAt};
     }catch(err){try{tx.abort();}catch(_){}await done.catch(()=>{});throw err;}finally{db.close();}
   }
-  window.TwinDB = { atomicWorkspaceSwitch, openDB, getAll, get, put, remove, replaceStore, bulkPut, snapshot, atomicImport, initPackProfile, writePackChecks,pendingSyncToken,clearSyncDirty,applyRemote,deleteCustomPackProfile,getMetaPrefix,countMetaPrefix,compareJournalMeta };
+  window.TwinDB = { atomicWorkspaceSwitch, openDB, getAll, get, put, remove, replaceStore, bulkPut, snapshot, atomicImport, initPackProfile, writePackChecks,pendingSyncToken,clearSyncDirty,applyRemote,deletePackItem,restorePackItem,deleteCustomPackProfile,getMetaPrefix,countMetaPrefix,compareJournalMeta };
 })();

@@ -30,3 +30,10 @@ test('new list settings are separate from legacy stores and per-item round trip'
  assert.equal(P.progress(P.mergeItems(legacy,restored),P.mergeChecks([],restored),restored,'multi').done,1);
  assert.equal(P.progress(legacy,[],restored,'day').done,0);
 });
+
+test('all categories selectable, original labels retained and overnight available even when empty',()=>{
+ const cats=P.categories([{cat:'露營用品'},{cat:'其他'},{cat:'露營用品'},{cat:'住宿與過夜'}],P.MULTI);
+ assert.deepEqual(cats,['露營用品','其他','住宿與過夜','衛生','衣物','飲食']);
+ assert.ok(P.categories([],P.MULTI).includes('住宿與過夜'));assert.ok(!P.categories([],P.DAY).includes('住宿與過夜'));
+ assert.equal(P.itemCategory({cat:''}),'其他');assert.equal(P.itemCategory({}),'其他');
+});
