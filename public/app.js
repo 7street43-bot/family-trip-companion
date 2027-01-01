@@ -247,7 +247,13 @@
     state.exploreReturn=null;
   }
 
+  // The itinerary and journal own their active surfaces. A background sync
+  // must not repaint the underlying home or reset the journal navigation.
+  function auxiliarySurfaceActive() {
+    return !!window.TwinJournalShell?.snapshot?.().open || !!app.querySelector('[data-it2-screen]');
+  }
   function updateChrome() {
+    if(window.TwinJournalShell?.snapshot?.().open)return;
     const detail = state.view === 'detail';
     header.hidden = detail;
     bottomNav.hidden = detail;

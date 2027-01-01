@@ -27,6 +27,8 @@ function fakeRouteBody(keys = []) {
   };
 }
 
+async function openRoadTools(page){const d=page.locator('details.simple-extra').filter({hasText:'更多設定'});await d.waitFor();if(!await d.evaluate(e=>e.open))await d.locator('summary').click();}
+
 async function run(viewport, label) {
   const browser = await webkit.launch();
   const context = await browser.newContext({ viewport, serviceWorkers:'block' });
@@ -77,12 +79,13 @@ async function run(viewport, label) {
   await page.waitForSelector('[data-it2-screen="list"]');
   await page.getByText('J2C 時間軸測試').click();
   await page.waitForSelector('[data-it2-screen="arrange"]');
+  await openRoadTools(page);
   await page.waitForSelector('#j2cTimelineCard');
   assert.equal(routeRequests, 0, `${label}: timeline caused provider call before explicit route action`);
   assert.match(await page.locator('#j2cTimelineCard').innerText(), /先完成上方/, `${label}: pre-route timeline guidance missing`);
 
   await page.click('[data-j2b2-calc]');
-  await page.waitForFunction(() => document.querySelectorAll('[data-j2c-duration]').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('[data-j2c-duration]').length === 2);await openRoadTools(page);
   await page.waitForFunction(() => {
     const values = [...document.querySelectorAll('[data-j2c-duration]')].map(node => node.value);
     return values[0] === '75' && values[1] === '90';
@@ -109,7 +112,9 @@ async function run(viewport, label) {
   assert.ok(await page.locator('[data-j2c-apply]').count(), `${label}: test must cover direct-save path while Apply is still available`);
 
   await page.click('[data-it2-save]');
-  await page.waitForSelector('[data-it2-screen="list"]');
+  await page.waitForSelector('[data-it2-screen=\"day\"]');
+  await page.locator('[data-it2-back-list]').click();
+  await page.waitForSelector('[data-it2-screen=\"list\"]');
   const saved = await page.evaluate(() => TwinDB.get('itineraries', 'j2c-timeline-trip'));
   assert.equal(saved?.modelVersion, 2, `${label}: itinerary modelVersion changed`);
   assert.equal(saved?.scheduleSchemaVersion, 1, `${label}: schedule schema not activated by direct Save`);
@@ -125,6 +130,7 @@ async function run(viewport, label) {
 
   await page.getByText('J2C 時間軸測試').click();
   await page.waitForSelector('[data-it2-screen="arrange"]');
+  await openRoadTools(page);
   await page.waitForFunction(() => document.querySelector('#j2cTimelineCard')?.innerText.includes('12:15'));
   await page.waitForFunction(() => {
     const values = [...document.querySelectorAll('[data-j2c-duration]')].map(node => node.value);

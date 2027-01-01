@@ -66,15 +66,15 @@ jobs:
             'await reloadData({runMigrations:false})',
             'function scheduleIdleTask(task',
             'function scheduleInboxAutomationWhenSafe(delayMs=1200)',
-            "document.querySelector('[data-it2-screen]')",
-            "document.querySelector('#journalNavBtn.active')",
+            "app.querySelector('[data-it2-screen]')",
+            "window.TwinJournalShell?.snapshot?.().open",
             "scheduleIdleTask(()=>window.TwinUpdateManager?.register ? window.TwinUpdateManager.register() : undefined,{delay:1200,timeout:4000})"
           ]) if(!app.includes(needle)) throw new Error(`J2A-3.1 startup marker missing: ${needle}`);
           const fastRead=app.indexOf('await reloadData({runMigrations:false})');
           const idleMaintenance=app.indexOf("scheduleIdleTask(async()=>{\n        await reloadData();");
           if(fastRead<0 || idleMaintenance<0 || fastRead>idleMaintenance) throw new Error('startup migrations are not deferred after fast local read');
           if(!app.includes('TwinUpdateManager.register')) throw new Error('update-manager ownership marker missing');
-          const allowedRuntime=(v.channel==='PERSONAL' && /^4\.5\.0-personal-v1\.\d+$/.test(v.version)) || (v.channel==='J2A' && v.version==='4.5.0-phase1.8-j2a.3.1') || (v.channel==='J2B' && ['4.5.0-phase1.9-j2b.1','4.5.0-phase1.9-j2b.2'].includes(v.version)) || (v.channel==='J2C' && ['4.5.0-phase1.10-j2c.1','4.5.0-phase1.10-j2c.1.1'].includes(v.version));
+          const allowedRuntime=(v.channel==='PERSONAL' && /^4\.5\.0-personal-v[12]\.\d+$/.test(v.version)) || (v.channel==='J2A' && v.version==='4.5.0-phase1.8-j2a.3.1') || (v.channel==='J2B' && ['4.5.0-phase1.9-j2b.1','4.5.0-phase1.9-j2b.2'].includes(v.version)) || (v.channel==='J2C' && ['4.5.0-phase1.10-j2c.1','4.5.0-phase1.10-j2c.1.1'].includes(v.version));
           if(!allowedRuntime) throw new Error(`wrong J2A-compatible runtime:${v.version}/${v.channel}`);
           NODE
       - name: Existing frontend regression contracts

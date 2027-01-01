@@ -120,3 +120,17 @@
 }
 .flex-v14 .flex-bottom [role=alert]{flex-basis:100%;margin:0;color:#a54732;font-size:.85rem}
 .flex-align-note{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px;border:1px solid #e2cf95;background:#fff7e5;border-radius:12px;margin:8px 0;padding:8px;font-size:.85rem;color:#775b26}.flex-align-note .it2-btn{min-height:44px}
+
+/* In-trip quick insertion and touch-first same-day ordering */
+.flex-fast-tools{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
+.flex-fast-tools .it2-btn{min-height:44px;white-space:normal}
+.flex-quick-insert,.flex-sort-panel{display:grid;gap:9px;padding:12px;border:1px solid #d8e7da;border-radius:14px;background:var(--card,#fff);margin:4px 0 10px}
+.flex-quick-insert label{display:grid;gap:5px;font-size:.86rem}
+.flex-quick-insert input:not([type=checkbox]),.flex-quick-insert select{min-height:44px;width:100%;box-sizing:border-box;padding:8px;border:1px solid #b9cbbc;border-radius:8px;color:inherit;background:transparent;font-size:16px}
+.flex-quick-insert .flex-insert-visited{display:flex;align-items:center;gap:8px;min-height:44px}
+.flex-insert-visited input{width:20px;height:20px}
+.flex-sort-panel>small,.flex-sort-row small{display:block;color:#647568;font-size:.78rem}
+.flex-sort-row{display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px;align-items:center;gap:5px;padding:5px;border:1px solid #e1e9e1;border-radius:9px}
+.flex-sort-row b{overflow-wrap:anywhere;font-size:.9rem}.flex-sort-row .it2-btn{min-width:44px;min-height:44px;padding:0}
+.flex-sort-handle{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;min-width:44px;min-height:44px;border:0;border-radius:8px;background:#e9f2e9;color:#315b3a;font-size:24px;font-weight:700}
+.flex-drag-source{opacity:.55}.flex-drag-target{outline:3px solid #387b50;outline-offset:-2px}

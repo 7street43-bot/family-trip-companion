@@ -54,6 +54,9 @@ try{
  // Actual IndexedDB transactions in two pages under the same browser origin.
  // A staged switch cannot erase an edit made after the stable snapshot.
  const ctx=await context(1280),a=await start(ctx),b=await start(ctx);
+ // Wait for both pages' pre-existing deferred startup migrations before staging CAS.
+ for(const tab of [a,b])await tab.waitForFunction(async()=>{const r=await TwinDB.get('settings','decisionCatalogMigrated:v4.3.3-20260816');return r?.value===true;});
+ let stable=0,priorDirty=null;for(let i=0;i<30&&stable<4;i++){const token=await a.evaluate(()=>TwinDB.pendingSyncToken());stable=token===priorDirty?stable+1:0;priorDirty=token;await new Promise(r=>setTimeout(r,250));}assert.ok(stable>=4,'background startup must settle');
  await a.evaluate(async()=>{await TwinDB.put('meta',{key:'cloudSyncV1',value:{workspaceId:'personal-a',userId:'user-a',initialized:true}});await TwinDB.put('itineraries',{id:'personal-original',title:'自己的行程'});});
  const dirty=await a.evaluate(()=>TwinDB.pendingSyncToken());
  await b.evaluate(()=>TwinDB.put('itineraries',{id:'late-edit',title:'另一個分頁剛修改'}));

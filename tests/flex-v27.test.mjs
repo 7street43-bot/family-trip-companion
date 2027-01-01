@@ -1,0 +1,21 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {makeDay,makeStop,actualFromPlan,insertFlexStop,reorderFlexStop,journalDraft} from '../public/trip-flex-core.mjs';
+test('insert real visit before hotel without changing plan or preserving false visits',()=>{
+ const plan=[makeDay('2026-12-29',[makeStop('動物園'),makeStop('飯店'),makeStop('晚餐')]),makeDay('2026-12-30',[makeStop('早餐')])];
+ const baseline=JSON.stringify(plan),actual=actualFromPlan(plan);actual[0].stops[0].status='done';
+ const hotel=actual[0].stops[1];const visit=insertFlexStop(actual[0],{title:'故宮南院兒童創藝中心',beforeId:hotel.id,time:'15:30',done:true});
+ assert.deepEqual(actual[0].stops.map(s=>s.title),['動物園','故宮南院兒童創藝中心','飯店','晚餐']);
+ assert.equal(visit.status,'done');assert.equal(hotel.status,'pending');
+ assert.equal(JSON.stringify(plan),baseline);assert.deepEqual(actual[1],plan[1]);
+ assert.deepEqual(journalDraft({title:'QA',id:'qa'},actual).places,['動物園','故宮南院兒童創藝中心']);
+ assert.throws(()=>insertFlexStop(actual[0],{title:'x',beforeId:'missing'}));
+ assert.throws(()=>insertFlexStop(actual[0],{title:'x',url:'javascript:alert(1)'}));
+ const original=JSON.stringify(visit);
+ assert.ok(reorderFlexStop(actual[0],visit.id,hotel.id));
+ assert.deepEqual(actual[0].stops.map(s=>s.title),['動物園','飯店','故宮南院兒童創藝中心','晚餐']);
+ assert.equal(JSON.stringify(visit),original);
+ assert.ok(reorderFlexStop(actual[0],visit.id,hotel.id));
+ assert.deepEqual(actual[0].stops.map(s=>s.title),['動物園','故宮南院兒童創藝中心','飯店','晚餐']);
+ assert.equal(reorderFlexStop(actual[0],visit.id,visit.id),false);
+});

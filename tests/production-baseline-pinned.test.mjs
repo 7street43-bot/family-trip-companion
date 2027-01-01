@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {decide,requireDigest,pinned,skippedMain,skippedVersion,liveVersion} from '../scripts/verify-production-baseline.mjs';
+test('normal release equality remains unchanged',()=>{assert.equal(decide('new','v2.8','v2.8'),'normal');assert.equal(decide(skippedMain,skippedVersion,skippedVersion),'normal');});
+test('only exact known blocked main and old version allowed',()=>{assert.equal(decide(skippedMain,skippedVersion,liveVersion),'pinned');for(const tuple of [['other',skippedVersion,liveVersion],[skippedMain,'v2.7',liveVersion],[skippedMain,skippedVersion,'v2.4'],['after-release','v2.8',liveVersion],['x',undefined,undefined]])assert.throws(()=>decide(...tuple));});
+test('all seven pinned objects require exact digests',()=>{assert.equal(Object.keys(pinned).length,7);for(const [p,h] of Object.entries(pinned)){requireDigest(p,h);assert.throws(()=>requireDigest(p,'0'.repeat(64)));}assert.throws(()=>requireDigest('/unknown','0'.repeat(64)));});
