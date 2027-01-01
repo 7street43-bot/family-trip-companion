@@ -34,6 +34,8 @@ function fakeRouteBody(requestedStopKeys = []) {
   };
 }
 
+async function openRoadTools(page){const d=page.locator('details.simple-extra').filter({hasText:'更多設定'});await d.waitFor();if(!await d.evaluate(e=>e.open))await d.locator('summary').click();}
+
 async function run(viewport,label){
   const browser=await webkit.launch();
   const context=await browser.newContext({viewport,serviceWorkers:'block'});
@@ -87,6 +89,7 @@ async function run(viewport,label){
   await page.waitForSelector('[data-it2-screen="list"]');
   await page.getByText('J2B-2 路線測試').click();
   await page.waitForSelector('[data-it2-screen="arrange"]');
+  await openRoadTools(page);
   await page.waitForSelector('#j2b2RouteCard');
 
   assert.equal(routeRequests,0,`${label}: route API called before explicit user action`);
@@ -104,11 +107,14 @@ async function run(viewport,label){
   await page.waitForFunction(()=>[...document.querySelectorAll('.it2-stop-copy strong')].map(x=>x.textContent).join('|')==='B 景點|A 景點|C 景點');
   const appliedOrder=await page.locator('.it2-stop-copy strong').allTextContents();
   assert.deepEqual(appliedOrder,['B 景點','A 景點','C 景點'],`${label}: suggested order not applied`);
+  await openRoadTools(page);await page.waitForFunction(()=>document.querySelector('#j2b2RouteCard')?.textContent.includes('已套用建議順序'));
   assert.match(await page.locator('#j2b2RouteCard').innerText(),/已套用建議順序/,`${label}: applied state missing`);
   assert.equal(await page.locator('.j2b2-leg').count(),4,`${label}: leg decorations missing`);
 
   await page.click('[data-it2-save]');
-  await page.waitForSelector('[data-it2-screen="list"]');
+  await page.waitForSelector('[data-it2-screen=\"day\"]');
+  await page.locator('[data-it2-back-list]').click();
+  await page.waitForSelector('[data-it2-screen=\"list\"]');
   const saved=await page.evaluate(()=>TwinDB.get('itineraries','j2b2-route-trip'));
   assert.equal(saved?.modelVersion,2,`${label}: model version changed`);
   assert.equal(saved?.scheduleSchemaVersion,null,`${label}: route scheduler schema activated unexpectedly`);
@@ -120,6 +126,7 @@ async function run(viewport,label){
 
   await page.getByText('J2B-2 路線測試').click();
   await page.waitForSelector('[data-it2-screen="arrange"]');
+  await openRoadTools(page);
   await page.waitForFunction(()=>document.querySelector('#j2b2RouteCard')?.innerText.includes('Google Routes'));
   assert.equal(routeRequests,1,`${label}: persisted routePlan caused an automatic provider call`);
   assert.equal(await page.locator('.j2b2-leg').count(),4,`${label}: persisted leg summary not restored`);

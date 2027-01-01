@@ -81,7 +81,7 @@ jobs:
           grep -Fq 'tripRef:trip?.id' public/app.js
           grep -Fq "source:'gpt'" netlify/functions/journal-gpt.mjs
           ! grep -R "SERVICE_ROLE\|service_role" -n public/journal-ui.mjs public/journal-browser.mjs netlify/functions/journal-gpt.mjs
-          node -e "const v=JSON.parse(require('fs').readFileSync('public/version.json')); if(!/^4\\.5\\.0-(phase1\\.|personal-v1\\.)/.test(v.version)) process.exit(1)"
+          node -e "const v=JSON.parse(require('fs').readFileSync('public/version.json')); if(!/^4\\.5\\.0-(phase1\\.|personal-v[12]\\.)/.test(v.version)) process.exit(1)"
       - name: Result
         run: echo 'J1F MOBILE-FIRST SIMPLE JOURNAL + DESKTOP + GPT CONTRACT = PASS'
 

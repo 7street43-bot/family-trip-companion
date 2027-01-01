@@ -40,19 +40,22 @@ async function run(viewport,label){
   await page.click('button[data-view="trips"]');
   await page.waitForSelector('[data-it2-screen="list"]');
   await page.click('[data-it2-new]');
-  await page.waitForSelector('[data-it2-screen="create"]');
-  await page.waitForFunction(()=>document.querySelector('#it2TripOriginHint')?.innerText.includes('新竹市東區測試路 100 號'));
-  await page.fill('#it2Title','J2B 起點測試');
-  await page.click('[data-it2-to-pick]');
-  await page.fill('#it2Custom','測試景點');
-  await page.click('[data-it2-add-custom]');
-  await page.click('[data-it2-to-arrange]');
+  await page.waitForSelector('[data-it2-screen="simple"]');
+  await page.route('**/api/place-search',r=>r.fulfill({json:{candidates:[]}}));
+  await page.fill('#simpleAnchorQuery','測試景點');
+  await page.locator('#simpleTripSearch button[type=submit]').click();
+  await page.click('[data-simple-use-name]');
   await page.waitForSelector('[data-it2-screen="arrange"]');
+  await page.waitForFunction(()=>document.querySelector('.it2-timeline')?.textContent.includes('新竹市東區測試路 100 號'));
   const arrangeText=await page.locator('.it2-timeline').innerText();
   assert.match(arrangeText,/家/,`${label}: arrange origin label missing`);
   assert.match(arrangeText,/新竹市東區測試路 100 號/,`${label}: arrange origin address missing`);
+  await page.locator('details.simple-extra').filter({hasText:'更多設定'}).locator('summary').click();
+  await page.fill('[data-simple-title]','J2B 起點測試');
   await page.click('[data-it2-save]');
-  await page.waitForSelector('[data-it2-screen="list"]');
+  await page.waitForSelector('[data-it2-screen=\"day\"]');
+  await page.locator('[data-it2-back-list]').click();
+  await page.waitForSelector('[data-it2-screen=\"list\"]');
 
   const savedTrip=await page.evaluate(async()=>{
     const rows=await TwinDB.getAll('itineraries');
@@ -69,6 +72,7 @@ async function run(viewport,label){
   });
   await page.getByText('J2B 起點測試').click();
   await page.waitForSelector('[data-it2-screen="arrange"]');
+  await page.waitForFunction(()=>document.querySelector('.it2-timeline')?.textContent.includes('新竹市東區測試路 100 號'));
   const reopened=await page.locator('.it2-timeline').innerText();
   assert.match(reopened,/新竹市東區測試路 100 號/,`${label}: existing trip origin was silently replaced`);
   assert.doesNotMatch(reopened,/新竹市另一條路 2 號/,`${label}: existing trip leaked new default origin`);

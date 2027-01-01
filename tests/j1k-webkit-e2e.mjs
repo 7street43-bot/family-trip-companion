@@ -16,7 +16,7 @@ try{
     await page.goto(base,{waitUntil:'domcontentloaded',timeout:20000});
     await page.waitForFunction(()=>document.querySelector('#app')?.textContent?.trim().length>10,{timeout:15000});
     await page.waitForFunction(()=>window.TwinJournalShell&&document.getElementById('journalOverlay'),{timeout:10000});
-    assert.equal(await page.locator('#bottomNav .nav-item').count(),5,`${c.name}: five nav items`);
+    assert.deepEqual(await page.locator('#bottomNav .nav-item').evaluateAll(xs=>xs.map(x=>x.getAttribute('aria-label'))),['首頁','收藏','行程','日誌'],`${c.name}: current four navigation items`);
 
     await page.locator('[data-view="trips"]').click();
     await page.waitForFunction(()=>document.querySelector('[data-view="trips"]')?.classList.contains('active'));
@@ -25,14 +25,17 @@ try{
       await page.locator('#journalNavBtn').click();
       await page.waitForFunction(()=>!document.getElementById('journalOverlay')?.hidden);
       assert.equal(await page.locator('#bottomNav').isVisible(),true,`${c.name}: nav remains visible in Journal`);
-      for(const tab of ['history','search','quick']){
-        await page.locator(`[data-journal-tab="${tab}"]`).click();
-        await page.waitForFunction(t=>document.querySelector(`[data-journal-tab="${t}"]`)?.classList.contains('active'),tab);
-        const lag=await page.evaluate(async()=>{const a=performance.now();await new Promise(r=>setTimeout(r,40));return performance.now()-a;});
-        assert.ok(lag<700,`${c.name}: event loop responsive after ${tab}: ${lag}ms`);
-      }
+      assert.equal(await page.locator('#app').evaluate(el=>el.inert),true,`${c.name}: underlying app inert while journal active`);
+      await page.locator('[data-journal-live-search]').fill('隔離測試');
+      await page.locator('[data-journal-live-search]').fill('');
+      await page.locator('[data-journal-new]').click();
+      await page.locator('#journalQuickForm').waitFor();
+      await page.locator('[data-journal-cancel-new]').click();
+      await page.locator('[data-journal-live-search]').waitFor();
+      const lag=await page.evaluate(async()=>{const a=performance.now();await new Promise(r=>setTimeout(r,40));return performance.now()-a;});
+      assert.ok(lag<700,`${c.name}: event loop responsive after search and draft: ${lag}ms`);
       await page.locator('[data-view="home"]').click();
-      await page.waitForFunction(()=>document.getElementById('journalOverlay')?.hidden===true);
+      await page.waitForFunction(()=>document.getElementById('journalOverlay')?.hidden===true);assert.equal(await page.locator('#app').evaluate(el=>el.inert),false);
       await page.waitForFunction(()=>document.querySelector('[data-view="home"]')?.classList.contains('active'));
     }
     assert.deepEqual(pageErrors,[],`${c.name}: no uncaught page errors`);
