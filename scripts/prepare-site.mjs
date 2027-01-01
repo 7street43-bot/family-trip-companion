@@ -49,7 +49,7 @@ app = app.replace(migrationBlock, `    if (runMigrations) {\n      await migrate
 // surface. Those modules own #app while active.
 const cloudRefresh = `  async function cloudSyncAndRefresh(){\n    const result=await TwinCloudSync.syncNow();\n    await reloadData();render();\n    return result;\n  }`;
 if (!app.includes(cloudRefresh)) throw new Error('app.js cloud refresh anchor missing');
-app = app.replace(cloudRefresh, `  function auxiliarySurfaceActive(){\n    return !!document.querySelector('[data-it2-screen]') || !!document.querySelector('#journalNavBtn.active');\n  }\n\n  async function cloudSyncAndRefresh(){\n    let result;\n    try{result=await TwinCloudSync.syncNow();if(result.status==='busy')return result;await refreshAfterCloudResult(result,{force:true});if(result.status==='ok')window.dispatchEvent(new CustomEvent('trip-cloud-synced',{detail:{...result,alreadyRefreshed:true}}));return result;}\n    catch(err){if(err.partial)await refreshAfterCloudResult(err.partial,{force:true});throw err;}\n  }`);
+app = app.replace(cloudRefresh, `  async function cloudSyncAndRefresh(){\n    let result;\n    try{result=await TwinCloudSync.syncNow();if(result.status==='busy')return result;await refreshAfterCloudResult(result,{force:true});if(result.status==='ok')window.dispatchEvent(new CustomEvent('trip-cloud-synced',{detail:{...result,alreadyRefreshed:true}}));return result;}\n    catch(err){if(err.partial)await refreshAfterCloudResult(err.partial,{force:true});throw err;}\n  }`);
 
 // Startup/background work is idle-scheduled. pageshow/visibility no longer pull
 // inbox automation into the first 50ms and overwrite an interaction in progress.

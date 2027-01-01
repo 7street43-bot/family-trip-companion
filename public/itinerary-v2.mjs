@@ -1,4 +1,4 @@
-import {newFlex,legacyNotesFlex,existingFlex,renderFlex,flexInput,flexAction,persistFlex} from './trip-flex-ui.mjs';
+import {newFlex,legacyNotesFlex,existingFlex,renderFlex,flexInput,flexAction,persistFlex,bindFlexDrag} from './trip-flex-ui.mjs';
 import {addSavedPlace} from './trip-flex-core.mjs';
 import {markTripDirty,syncLabel,retryTripSync} from './trip-flex-sync.mjs';
 import {journalStopLine,journalIntroUrl,journalEntityIntro} from './journal-reader-core.mjs';
@@ -106,7 +106,7 @@ async function loadData() {
 }
 
 function setNavActive() {
-  if (!nav) return;
+  if (!nav || window.TwinJournalShell?.snapshot?.().open) return;
   document.getElementById('appHeader').hidden=false;
   nav.hidden=false;
   nav.querySelectorAll('.nav-item').forEach(button => {
@@ -332,6 +332,7 @@ function render() {
   if (!root) return;
   setNavActive();
   root.innerHTML = ui.screen === 'saved-add' ? renderSavedAdd() : ui.screen === 'flex' ? renderFlex(ui.flex) : ui.screen === 'simple' ? renderSimplePick() : ui.screen === 'create' ? renderCreate() : ui.screen === 'pick' ? renderPick() : ui.screen === 'arrange' ? renderArrange() : ui.screen === 'day' ? renderDay() : renderList();
+  if(ui.screen==='flex')bindFlexDrag(root,(row,target)=>{const command={dataset:{flexAction:'drag-move',flexTarget:target.dataset.flexStop},closest:selector=>row.closest(selector)};runFlexAction(command);});
   ui.mounted = true;
 }
 
@@ -649,6 +650,12 @@ async function deleteTrip(id) {
   }
 }
 
+function runFlexAction(button){
+ if(ui.busy||ui.screen!=='flex')return;ui.busy=true;
+ const enabled=[...root.querySelectorAll('button[data-flex-action]:not(:disabled),button[data-flex-drag]:not(:disabled)')];
+ enabled.forEach(b=>b.disabled=true);
+ void flexAction(ui.flex,button,{render,back:openList}).finally(()=>{ui.busy=false;enabled.forEach(b=>{if(b.isConnected)b.disabled=false;});});
+}
 function onRootClick(event) {
   const button = event.target.closest('button');
   if (!button || !root?.contains(button)) return;
@@ -659,11 +666,7 @@ function onRootClick(event) {
   if(button.matches('[data-flex-new]'))return startFlex();
   if(button.matches('[data-flex-legacy]'))return void importLegacyNotes(button.dataset.flexLegacy).catch(()=>{void openList();});
   if(ui.screen==='flex'&&button.matches('[data-flex-action]')){
-    if(ui.busy)return;ui.busy=true;
-    const enabled=[...root.querySelectorAll('button[data-flex-action]:not(:disabled)')];
-    enabled.forEach(b=>b.disabled=true);
-    void flexAction(ui.flex,button,{render,back:openList}).finally(()=>{ui.busy=false;enabled.forEach(b=>{if(b.isConnected)b.disabled=false;});});
-    return;
+    return runFlexAction(button);
   }
   if (button.matches('[data-it2-new]')) return void startSimple();
   if (button.matches('[data-simple-candidate]')) {

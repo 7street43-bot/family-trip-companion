@@ -77,16 +77,7 @@ jobs:
           git show origin/main:public/version.json > expected-main-version.json
           curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 \
             'https://comfy-heliotrope-475c71.netlify.app/version.json' -o live-production-version.json
-          node - <<'NODE'
-          const fs = require('fs');
-          const expected = JSON.parse(fs.readFileSync('expected-main-version.json','utf8')).version;
-          const live = JSON.parse(fs.readFileSync('live-production-version.json','utf8')).version;
-          if (expected !== live) {
-            console.error({expectedMain: expected, liveProduction: live});
-            process.exit(1);
-          }
-          console.log(`production matches main: ${live}`);
-          NODE
+          node scripts/verify-production-baseline.mjs expected-main-version.json live-production-version.json
           for p in / /manifest.webmanifest /app.css /app.js; do
             code=$(curl --connect-timeout 10 --max-time 30 --silent --show-error --location --output /dev/null --write-out '%{http_code}' "https://comfy-heliotrope-475c71.netlify.app$p")
             test "$code" = '200' || { echo "$p -> $code"; exit 1; }
@@ -188,12 +179,7 @@ jobs:
           git show origin/main:public/version.json > expected-main-version-after.json
           curl --fail --silent --show-error --location --connect-timeout 10 --max-time 30 \
             'https://comfy-heliotrope-475c71.netlify.app/version.json' -o live-production-after.json
-          node - <<'NODE'
-          const fs = require('fs');
-          const expected = JSON.parse(fs.readFileSync('expected-main-version-after.json','utf8')).version;
-          const live = JSON.parse(fs.readFileSync('live-production-after.json','utf8')).version;
-          if (expected !== live) process.exit(1);
-          NODE
+          node scripts/verify-production-baseline.mjs expected-main-version-after.json live-production-after.json
 
       - name: Gate result
         run: echo 'PREVIEW FIXED BRANCH DEPLOY + LOAD GATE = PASS'

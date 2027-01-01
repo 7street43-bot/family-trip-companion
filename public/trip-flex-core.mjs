@@ -80,6 +80,22 @@ export function addSavedPlace(plan,actual,entity,{dayId,beforeId='',time='',alte
  }
  return {plan:days,actual:progress,stop};
 }
+// A positional insert is scoped to a single day and never changes other stops.
+export function insertFlexStop(day,{title,time='',url='',beforeId='',done=false}={}){
+ const name=String(title||'').trim(), link=String(url||'').trim();
+ if(!name)throw Error('請輸入地點名稱。');
+ if(link&&!safeLink(link))throw Error('介紹網址須為 http 或 https。');
+ const index=beforeId?day.stops.findIndex(s=>s.id===beforeId):day.stops.length;
+ if(index<0)throw Error('插入位置已變更，請重新選擇。');
+ const stop=makeStop(name,{time:String(time).trim(),url:link,status:done?'done':'pending'});
+ day.stops.splice(index,0,stop);return stop;
+}
+export function reorderFlexStop(day,fromId,toId){
+ const from=day.stops.findIndex(s=>s.id===fromId),to=day.stops.findIndex(s=>s.id===toId);
+ if(from<0||to<0)throw Error('站點已變更，請重新選擇。');
+ if(from===to)return false;
+ const [stop]=day.stops.splice(from,1);day.stops.splice(to,0,stop);return true;
+}
 export function actualFromPlan(plan){return copy(plan).map(d=>({...d,stops:d.stops.map(s=>({...s,status:'pending'}))}));}
 // An opened-but-untouched outing is a projection, not a second frozen plan.
 export function refreshUntouchedActual(previousPlan, nextPlan, actual) {
@@ -100,4 +116,18 @@ export function journalDraft(trip,actual){
  const places=[...new Set(visited.flatMap(d=>d.stops.map(s=>s.title)))];
  if(!places.length)return null;
  return {entryDate:visited[0].date,title:trip.title,places,tripRef:trip.id,tags:['行程日誌'],summary:visited.map(d=>d.date+'\n'+d.stops.map(s=>journalStopLine({time:s.time,title:s.title,note:s.note,url:s.url})).join('\n')).join('\n\n')};
+}
+
+// Journal conversion is a reviewable copy, never a write to plan/actual status.
+// Include elapsed, unmarked main stops for review; explicit skips and unused
+// alternatives are excluded. Future unvisited stops remain planning only.
+export function journalDraftForReview(trip,plan,actual,asOf){
+ const source=Array.isArray(actual)?actual:actualFromPlan(plan);
+ let unconfirmed=0;
+ const candidates=source.map(d=>({...d,stops:d.stops.filter(s=>!s.alternative&&s.status!=='skipped'&&(s.status==='done'||d.date<=asOf)).map(s=>{
+  if(s.status!=='done')unconfirmed++;
+  return {...s,status:'done'};
+ })}));
+ const draft=journalDraft(trip,candidates);
+ return draft?{...draft,requiresReview:unconfirmed>0,unconfirmed}:null;
 }

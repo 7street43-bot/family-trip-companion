@@ -1,7 +1,7 @@
 {
-  "version": "4.5.0-personal-v2.6",
-  "cache": "twin-trip-personal-v2.6",
-  "builtAt": "2026-12-28",
+  "version": "4.5.0-personal-v2.8",
+  "cache": "twin-trip-personal-v2.8",
+  "builtAt": "2026-12-30",
   "channel": "PERSONAL",
-  "previewFeature": "pack-maintenance-v26"
+  "previewFeature": "pack-maintenance-v26-trip-insert-sort-v27-journal-conversion-v28"
 }
